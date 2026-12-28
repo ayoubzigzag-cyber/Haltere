@@ -12,14 +12,29 @@ const I = {
   retour: svg('M15 4.5 7.5 12l7.5 7.5'), menu: svg('M5 12h.01|M12 12h.01|M19 12h.01').replace('<svg', '<svg style="stroke-width:3.4"'), histo: svg('M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.3|M3.5 3.8v4.5H8|M12 7.5V12l3 2'),
   chev: '<svg viewBox="0 0 9 15" class="chev" aria-hidden="true"><path d="m1.5 1.5 6 6-6 6"/></svg>', ok: svg('m5 12.8 4.6 4.7L19 7'), fait: svg('m5 12.8 4.6 4.7L19 7', 24, 'fait'),
   moins: svg('M5 12h14'), plus: svg('M5 12h14|M12 5v14'), halt: svg('M2.5 10.5v3|M5.5 7.5v9|M18.5 7.5v9|M21.5 10.5v3|M5.5 12h13'),
+  etoile: svg('m12 3.6 2.600 5.300 5.800.850-4.200 4.100 1 5.800-5.200-2.750-5.200 2.750 1-5.800-4.200-4.100 5.800-.850Z'),
   pomme: svg('M12 7.6c-1.3-1-2.7-1.3-4-1C5.7 7.2 4.5 9.4 4.5 12.2c0 4 2.600 8.300 5 8.300 1 0 1.500-.5 2.500-.5s1.500.5 2.500.5c2.400 0 5-4.300 5-8.300 0-2.800-1.200-5-3.500-5.600-1.300-.3-2.700 0-4 1Z|M12 7.600c0-2.300 1-4 3-4.900')
 };
 
 /* ---------- données : toujours sur l'appareil d'abord, puis copiées sur le compte ---------- */
 const CLE = 'serie.v1';
-let D = { prog: null, hist: [], draft: null, sales: {}, aEnvoyer: [], aEffacer: [] };
-try { D = Object.assign(D, JSON.parse(localStorage.getItem(CLE) || '{}')); } catch (e) {}
-const garder = () => { try { localStorage.setItem(CLE, JSON.stringify(D)); } catch (e) {} };
+let D = { prog: null, hist: [], draft: null, sales: {}, aEnvoyer: [], aEffacer: [], nut: null, jours: {}, sauve: null };
+// Une copie de secours est faite une fois par jour. Si les données sont illisibles, elles sont mises de côté et la copie prend le relais.
+const lireCle = c => { const t = localStorage.getItem(c); if (!t) return null; const o = JSON.parse(t); if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('illisible'); return o; };
+{
+  let lu = null, casse = false;
+  try { lu = lireCle(CLE); } catch (e) { casse = true; try { localStorage.setItem(CLE + '.abime', localStorage.getItem(CLE)); } catch (e2) {} }
+  if (!lu) try { lu = lireCle(CLE + '.secours'); } catch (e) {}
+  if (lu) Object.assign(D, lu);
+  try { const j = new Date().toDateString(); if (lu && !casse && localStorage.getItem(CLE + '.jour') !== j) { localStorage.setItem(CLE + '.secours', JSON.stringify(D)); localStorage.setItem(CLE + '.jour', j); } } catch (e) {}
+}
+D.nut ||= JSON.parse(JSON.stringify(Nutri.DEPART)); D.jours ||= {};
+let sature = false; // le téléphone refuse d'enregistrer : on le dit, au lieu de perdre des données en silence
+const garder = () => {
+  const t = JSON.stringify(D); let ok = false;
+  try { localStorage.setItem(CLE, t); ok = true; } catch (e) { try { localStorage.removeItem(CLE + '.secours'); localStorage.removeItem(CLE + '.abime'); localStorage.setItem(CLE, t); ok = true; } catch (e2) {} }
+  if (!ok && !sature) setTimeout(() => avis('Enregistrement impossible, la mémoire est pleine. Fais une sauvegarde maintenant.')); sature = !ok;
+};
 const prog = () => D.prog || PROGRAMME;
 const seances = () => prog().seances;
 const seance = id => seances().find(s => s.id === id);
@@ -119,6 +134,7 @@ function rafraichir() {
   if (V.sid && !seance(V.sid)) V = { nom: 'accueil' };
   if (V.nom === 'exo' && !seance(V.sid).exos.some(e => e.id === V.id)) V = { nom: 'seance', sid: V.sid };
   const m = $('#vue'); m.classList.toggle('exo', V.nom === 'exo'); hBas = ''; m.innerHTML = VUES[V.nom](); $('#bas').innerHTML = hBas;
+  $('#ajout').hidden = V.nom !== 'nutrition'; NV.apres();
   const t = V.nom === 'accueil' || V.nom === 'nutrition', o = $('#onglets'); o.hidden = !t; o.dataset.v = V.nom; ambiance();
   if (t && !o.firstChild) o.innerHTML = '<i></i>' + [['accueil', 'halt', 'Séances'], ['nutrition', 'pomme', 'Nutrition']].map(([v, i, n]) => `<button data-a="onglet" data-v="${v}">${I[i]}${n}</button>`).join('');
   if (t) o.querySelectorAll('button').forEach(b => b.dataset.v === V.nom ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
@@ -126,7 +142,7 @@ function rafraichir() {
 // La couleur du fond dit l'état : couleur de la séance, orange pendant le repos, vert quand c'est fini.
 function ambiance() {
   const sid = V.sid || (V.nom === 'bilan' || V.nom === 'log' ? D.hist.find(l => l.id === V.id)?.sid : V.nom === 'accueil' ? aLaUne().id : null), i = seances().findIndex(s => s.id === sid);
-  document.body.dataset.t = Math.max(0, i) % 4;
+  document.body.dataset.t = NUT.includes(V.nom) ? 'n' : Math.max(0, i) % 4;
   const ex = V.nom === 'exo' && exoCourant(), e = V.nom === 'bilan' || (ex && fini(ex)) ? 'fini' : ex && D.draft.repos?.fin > Date.now() ? 'repos' : '';
   if (e) document.body.dataset.e = e; else delete document.body.dataset.e;
 }
@@ -150,7 +166,6 @@ const VUES = {
       <div class="grp sem" role="img" aria-label="${sem} ${sem > 1 ? 'jours' : 'jour'} d’entraînement cette semaine">${jours.map((j, i) => `<div>${'LMMJVSD'[i]}${faites.has(+j) ? coche() : `<span class="etat ${+j === auj ? 'auj' : 'non'}">${j.getDate()}</span>`}</div>`).join('')}</div>
       ${l0.length > 1 ? '<h2 class="lab">Ensuite</h2>' : ''}<div class="grp">${[...l0.slice(k + 1), ...l0.slice(0, k)].map(s => { const l = D.hist.find(x => x.sid === s.id), q = l && quand(l.date); return `<button class="row" data-a="seance" data-s="${s.id}">${img(s.exos[0] || {})}<span class="tx">${esc(titre(s))}<small>${esc([sousTitre(s), q && (sousTitre(s) ? q[0].toLowerCase() + q.slice(1) : q)].filter(Boolean).join(', '))}</small></span>${l && new Date(l.date) >= lundi ? coche() : RIEN}</button>`; }).join('')}</div>`;
   },
-  nutrition: () => `<div class="tete"><h1>Nutrition</h1></div><div class="vide"><span>${I.pomme}</span><h2>En construction</h2><p>On finit d’abord la muscu. Cet onglet vient après.</p></div>`,
   seance() {
     const s = seance(V.sid), a = enCours(s.id), reste = s.exos.filter(e => !(a && (fini(e) || D.draft.passe[e.id]))).length;
     return nav('', `<button class="ico verre" data-a="menu-seance" aria-label="Options">${I.menu}</button>`) + `<div class="titre"><div><h1>${esc(titre(s))}</h1><p>${esc(sousTitre(s))}</p></div></div>${a ? `<div class="avancee"><b>${s.exos.filter(fini).length} sur ${s.exos.length}</b> faits${jauge(s.exos.map(fini))}</div>` : ''}
@@ -176,7 +191,7 @@ const VUES = {
     return `<div class="bilan">${coche('pop')}<h1>Séance terminée</h1><p>${[n ? n + (n > 1 ? ' séries' : ' série') : '', l.min ? l.min + ' min' : ''].filter(Boolean).join(' en ')}</p></div>` + liste('Mieux que la dernière fois', mieux) + liste('Bientôt plus lourd', suite.filter(x => x[1] === 'Encore une')) + liste('La prochaine fois', suite.filter(x => x[1] !== 'Encore une')) + bas('<button class="btn" data-a="accueil">OK</button>');
   },
   histo() {
-    return nav('') + '<div class="titre"><h1>Historique</h1></div>' + (D.hist.length ? `<div class="grp">${D.hist.slice(0, 200).map(l => `<button class="row" data-a="log" data-i="${esc(l.id)}" data-t="${Math.max(0, seances().findIndex(s => s.id === l.sid)) % 4}">${img(l.exos[0] || {})}<span class="tx">${esc(titreLog(l))}<small>${Maj(date(l.date, { weekday: 'long', day: 'numeric', month: 'long' }))}</small></span>${l.min ? `<span class="val">${l.min} min</span>` : ''}${I.chev}</button>`).join('')}</div>` : `<div class="vide"><span>${I.histo}</span><h2>Rien pour l’instant</h2><p>Ta première séance terminée apparaîtra ici.</p></div>`) + '<div class="grp"><button class="row act bleu" data-a="sauvegarde">Copier ma sauvegarde</button><button class="row act bleu" data-a="restaurer">Restaurer une sauvegarde</button></div>';
+    return nav('') + '<div class="titre"><h1>Historique</h1></div>' + (D.hist.length ? `<div class="grp">${D.hist.slice(0, 200).map(l => `<button class="row" data-a="log" data-i="${esc(l.id)}" data-t="${Math.max(0, seances().findIndex(s => s.id === l.sid)) % 4}">${img(l.exos[0] || {})}<span class="tx">${esc(titreLog(l))}<small>${Maj(date(l.date, { weekday: 'long', day: 'numeric', month: 'long' }))}</small></span>${l.min ? `<span class="val">${l.min} min</span>` : ''}${I.chev}</button>`).join('')}</div>` : `<div class="vide"><span>${I.histo}</span><h2>Rien pour l’instant</h2><p>Ta première séance terminée apparaîtra ici.</p></div>`) + '<div class="grp"><button class="row act bleu" data-a="sauvegarde">Sauvegarde</button></div>';
   },
   log() {
     const l = D.hist.find(x => x.id === V.id); if (!l) return VUES.histo();
@@ -300,7 +315,9 @@ function cloturer() {
 
 /* ---------- feuilles ---------- */
 let surOK = null, options = [];
-function feuille(h, menu) { const f = $('#feuille'); f.innerHTML = `<div role="dialog" aria-modal="true">${h}</div>`; f.className = menu ? 'menu' : ''; f.hidden = false; }
+let avisFin = null, avisAnnuler = null;
+function avis(texte, annuler) { const a = $('#avis'); avisAnnuler = annuler || null; a.innerHTML = `<span>${esc(texte)}</span>${annuler ? '<button data-a="annuler">Annuler</button>' : ''}`; a.hidden = false; clearTimeout(avisFin); avisFin = setTimeout(() => a.hidden = true, annuler ? 6000 : 4000); }
+function feuille(h, menu) { const f = $('#feuille'); f.innerHTML = `<div role="dialog" aria-modal="true">${h}</div>`; f.className = menu === true ? 'menu' : menu || ''; f.hidden = false; }
 function fermer() { $('#feuille').hidden = true; $('#feuille').innerHTML = ''; surOK = null; }
 function choix(q, o) { options = o; feuille(`${q ? `<p class="q">${q}</p>` : ''}<div class="grp">${o.map(([n, , r], i) => `<button class="row act${r ? ' rouge' : ''}" data-a="opt" data-i="${i}">${n}</button>`).join('')}</div>${q ? '<button class="btn doux" data-a="fermer">Annuler</button>' : ''}`, !q); }
 const champ = (id, n, v, m) => `<label class="row"><span>${n}</span><input id="${id}" value="${esc(v)}" ${m ? `inputmode="${m}"` : ''} autocomplete="off"></label>`;
@@ -356,7 +373,7 @@ const A = {
   seance: b => aller({ nom: 'seance', sid: b.dataset.s }, 'avance'),
   retour() {
     if (V.nom === 'exo') { if (D.draft) { D.draft.exo = null; sauver('draft'); } aller({ nom: 'seance', sid: V.sid }, 'recule'); }
-    else if (V.nom === 'log') aller({ nom: 'histo' }, 'recule'); else aller({ nom: 'accueil' }, 'recule');
+    else if (V.nom === 'log') aller({ nom: 'histo' }, 'recule'); else if (V.nom === 'jour') aller({ nom: 'jours' }, 'recule'); else if (NUT.includes(V.nom)) aller({ nom: 'nutrition' }, 'recule'); else aller({ nom: 'accueil' }, 'recule');
   },
   commencer: b => { const s = seance(b.dataset.s); if (s.exos.length) ouvrir(s.id, s.exos[0].id); else aller({ nom: 'seance', sid: s.id, modif: true }, 'avance'); },
   reprendre() { const s = seance(D.draft.sid), e = s.exos.find(x => faits(x.id).length && !fini(x)) || s.exos.find(x => !fini(x) && !D.draft.passe[x.id]); e ? ouvrir(s.id, e.id) : aller({ nom: 'seance', sid: s.id }, 'avance'); },
@@ -408,22 +425,30 @@ const A = {
   figure(b) { b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); },
   modif: b => modifier(V.sid, b.dataset.e), ajout: () => modifier(V.sid, null), 'modif-fin'() { V.modif = false; rafraichir(); },
   'suppr-log'() { const id = V.id; choix('Cette séance sera effacée pour de bon.', [['Supprimer', () => { D.hist = D.hist.filter(l => l.id !== id); if (D.aEnvoyer.includes(id)) D.aEnvoyer = D.aEnvoyer.filter(x => x !== id); D.aEffacer.push(id); sauver(); aller({ nom: 'histo' }, 'recule'); }, 1]]); },
-  async sauvegarde() {
-    const t = JSON.stringify({ serie: 1, prog: prog(), hist: D.hist }); let ok = false;
-    try { await navigator.clipboard.writeText(t); ok = true; } catch (e) {}
-    feuille(`<div class="ft"><span></span><b>Sauvegarde</b><button data-a="fermer">OK</button></div><p class="q">${ok ? 'Copiée. Colle-la dans une note pour la garder, ou dans Série sur un autre appareil.' : 'Touche le texte, puis choisis Copier.'}</p><textarea id="f-sauv" readonly></textarea>`);
-    const z = $('#f-sauv'); z.value = t; z.addEventListener('focus', () => z.select());
+  sauvegarde() {
+    const t = JSON.stringify({ serie: 1, prog: prog(), hist: D.hist, nut: { ...D.nut, jours: D.jours } }), f = new File([t], 'serie-' + new Date().toLocaleDateString('sv') + '.json', { type: 'application/json' });
+    let partage = false; try { partage = !!navigator.canShare?.({ files: [f] }); } catch (e) {}
+    const fait = m => { D.sauve = Date.now(); garder(); fermer(); rafraichir(); avis(m); };
+    options = [['', async () => { try { await navigator.share({ files: [f] }); fait('Sauvegarde envoyée.'); } catch (e) { if (e.name !== 'AbortError') $('#err').textContent = 'Le partage n’a pas marché. Copie le texte à la place.'; } }],
+      ['', async () => { try { await navigator.clipboard.writeText(t); fait('Copiée. Colle-la dans une note pour la garder.'); } catch (e) { $('#err').textContent = 'Touche le texte ci-dessous, puis choisis Copier.'; const z = $('#f-sauv'); z.hidden = false; z.value = t; z.addEventListener('focus', () => z.select()); } }]];
+    feuille(`<div class="ft"><button data-a="fermer">Annuler</button><b>Sauvegarde</b><span></span></div><p class="err" id="err"></p><p class="q">Tout est dedans : séances, programme, aliments, repas et journal.${D.sauve ? ' La dernière date du ' + date(D.sauve, { day: 'numeric', month: 'long' }) + '.' : ''}</p>
+      <div class="grp">${partage ? '<button class="row act bleu" data-a="opt-reste" data-i="0">Enregistrer un fichier</button>' : ''}<button class="row act bleu" data-a="opt-reste" data-i="1">Copier en texte</button><button class="row act bleu" data-a="restaurer">Restaurer une sauvegarde</button></div><textarea id="f-sauv" readonly hidden></textarea>`);
   },
+  'opt-reste': b => options[+b.dataset.i][1](),
   restaurer() {
-    feuille(`<div class="ft"><button data-a="fermer">Annuler</button><b>Restaurer</b><button data-a="enreg">OK</button></div><p class="err" id="err"></p><p class="q">Colle ta sauvegarde ici. Tes séances sont ajoutées, ton programme est remplacé.</p><textarea id="f-rest" aria-label="Sauvegarde" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>`);
+    feuille(`<div class="ft"><button data-a="fermer">Annuler</button><b>Restaurer</b><button data-a="enreg">OK</button></div><p class="err" id="err"></p><p class="q">Choisis ton fichier ou colle ton texte. Séances et repas notés sont ajoutés ; programme, aliments et objectifs sont remplacés.</p>
+      <div class="grp"><label class="row act bleu"><span>Choisir un fichier</span><input type="file" id="f-fich" accept=".json,application/json,text/plain" class="cache"></label></div><textarea id="f-rest" aria-label="Sauvegarde" placeholder="Ou colle le texte ici" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>`, 'haut');
+    $('#f-fich').addEventListener('change', async e => { const f = e.target.files[0]; if (f) { $('#f-rest').value = await f.text(); surOK?.(); } });
     surOK = () => {
-      const r = C.lireSauvegarde($('#f-rest').value.trim()); if (!r) return void ($('#err').textContent = 'Ce texte n’est pas une sauvegarde de Série. Copie-la en entier.');
-      const neuves = r.hist.filter(l => !D.hist.some(x => x.id === l.id));
+      const t = $('#f-rest').value.trim(), r = C.lireSauvegarde(t); if (!r) return void ($('#err').textContent = 'Ce n’est pas une sauvegarde de Série, ou elle est incomplète.');
+      const neuves = r.hist.filter(l => !D.hist.some(x => x.id === l.id)), n = Nutri.lire(JSON.parse(t).nut);
       D.hist = [...D.hist, ...neuves].sort((a, b) => a.date < b.date ? 1 : -1); D.aEnvoyer.push(...neuves.map(l => l.id));
       if (r.prog) { D.prog = r.prog; if (!entame(D.draft)) D.draft = null; D.sales.prog = Date.now(); }
-      oterEssais(); sauver(); fermer(); rafraichir();
+      if (n) { const { jours, ...f } = Nutri.fusion({ ...D.nut, jours: D.jours }, n); D.nut = f; D.jours = jours; }
+      oterEssais(); sauver(); fermer(); rafraichir(); avis('Sauvegarde restaurée.');
     };
   },
+  annuler() { const f = avisAnnuler; avisAnnuler = null; $('#avis').hidden = true; f?.(); },
   opt: b => { const f = options[+b.dataset.i][1]; fermer(); f(); }, fermer, enreg: () => surOK?.()
 };
 document.addEventListener('click', e => { reveiller(); if (e.target.id === 'feuille') return fermer(); const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b); });
@@ -449,6 +474,13 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-pas]
 document.addEventListener('focusin', e => { if (e.target.matches('main input')) setTimeout(() => e.target.select(), 0); });
 document.addEventListener('input', e => { const f = e.target.dataset?.f, v = lire(e.target.value); if (f && v != null) poser(f, v); });
 document.addEventListener('focusout', e => { const f = e.target.dataset?.f; if (f && e.target.isConnected && D.draft && V.nom === 'exo') { const ex = exoCourant(); e.target.value = fmt(f === 'min' ? D.draft.min[ex.id] ?? ex.minutes : valeur(ex)[f]); } });
+
+/* ---------- nutrition ---------- */
+const NUT = ['nutrition', 'jour', 'jours', 'aliments', 'repas'];
+const NV = NutritionVues({ D, $, esc, lire, I, nav, bas, feuille, fermer, choix, champ, aller, rafraichir, garder, coche, avis, date, Maj, V: () => V, A: () => A, surOK: f => surOK = f });
+Object.assign(VUES, NV.VUES); Object.assign(A, NV.A);
+// Le clavier de l'iPhone recouvre le bas de l'écran : les feuilles s'arrêtent au-dessus.
+if (window.visualViewport) { const v = visualViewport, m = () => document.documentElement.style.setProperty('--clavier', Math.max(0, Math.round(innerHeight - v.height)) + 'px'); v.addEventListener('resize', m); m(); }
 
 /* ---------- départ : si une séance est en cours, on rouvre pile au bon endroit ---------- */
 const d0 = D.draft;

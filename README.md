@@ -1,6 +1,6 @@
 # Série
 
-Carnet de musculation : une série après l'autre, le repos se décompte tout seul, et l'app propose quand monter la charge. Les séances restent sur le téléphone.
+Carnet de musculation et de nutrition : une série après l'autre, le repos se décompte tout seul, et les calories et protéines de la journée se comptent en deux appuis. Tout reste sur le téléphone.
 
 ## Installer sur iPhone
 
@@ -9,4 +9,4 @@ Carnet de musculation : une série après l'autre, le repos se décompte tout se
 
 ## Sauvegarde
 
-Rien n'est envoyé en ligne : si l'app est supprimée du téléphone, les séances partent avec. Dans l'historique (icône horloge), « Copier ma sauvegarde » donne un texte à garder dans une note, et « Restaurer une sauvegarde » le remet en place.
+Rien n'est envoyé en ligne : si l'app est supprimée du téléphone, les séances partent avec. Dans l'historique (icône horloge), « Sauvegarde » enregistre tout dans un fichier ou un texte, et permet de le restaurer.

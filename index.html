@@ -17,14 +17,18 @@
 </head>
 <body>
 <div id="fond"><i class="c"></i><i class="r"></i><i class="v"></i></div>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><linearGradient id="gv" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="200" y2="200"><stop stop-color="#5be07c"/><stop offset="1" stop-color="#1fae45"/></linearGradient></svg>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><linearGradient id="gk" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="200" y2="200"><stop stop-color="#3aa0ff"/><stop offset="1" stop-color="#43d3f0"/></linearGradient><linearGradient id="gp" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="200" y2="200"><stop stop-color="#8d5bff"/><stop offset="1" stop-color="#d07bff"/></linearGradient><linearGradient id="gv" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="200" y2="200"><stop stop-color="#5be07c"/><stop offset="1" stop-color="#1fae45"/></linearGradient></svg>
 <main id="vue"></main>
 <div id="bas" class="bas"></div>
+<button id="ajout" class="ico verre" data-a="n-choisir" aria-label="Ajouter un aliment" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button>
 <nav id="onglets" class="verre" aria-label="Onglets"></nav>
 <div id="feuille" hidden></div>
+<div id="avis" role="status" hidden></div>
 <script src="programme.js"></script>
 <script src="figures.js"></script>
 <script src="coach.js"></script>
+<script src="nutrition.js"></script>
+<script src="nutrition-vues.js"></script>
 <script src="app.js"></script>
 <script>{ const s = navigator.serviceWorker, deja = s?.controller; s?.register('sw.js').then(r => r.update()).catch(() => {}); s?.addEventListener('controllerchange', () => { if (deja && !document.querySelector('main.exo')) location.reload(); }); } // nouvelle version : on recharge, sauf en plein exercice
  navigator.storage?.persist?.().catch(() => {});</script>
