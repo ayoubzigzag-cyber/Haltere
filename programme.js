@@ -3,7 +3,7 @@
 // barre : présent quand la charge se compte par côté ; c'est le poids de la barre. reglage : repère de la machine (siège, banc, poulie).
 // ref : dernières répétitions connues.
 const PROGRAMME = {
-  repos: 90, son: true, debut: 's2',
+  repos: 90, son: true, debut: 's1',
   seances: [
     { id: 's1', nom: 'Séance 1', zone: 'Pecs et dos', exos: [
       { id: 'bench', nom: 'Développé couché', note: 'Barre longue', series: 4, min: 6, max: 10, kg: [15], pas: 1.25, barre: 20, ref: [8, 7, 8, 5] },

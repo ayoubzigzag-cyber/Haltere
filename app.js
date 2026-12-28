@@ -24,6 +24,20 @@ const prog = () => D.prog || PROGRAMME;
 const seances = () => prog().seances;
 const seance = id => seances().find(s => s.id === id);
 let refs = null, envoi = null, minuterie = null;
+// Tout ce qui a été noté avant cette heure était des essais : on l'enlève, et on repart de la première séance du programme.
+const ESSAIS = Date.parse('2026-12-28T04:00:00Z');
+function oterEssais() {
+  const vrais = D.hist.filter(l => Date.parse(l.date) >= ESSAIS), faux = D.hist.filter(l => !vrais.includes(l));
+  if (D.draft && !(D.draft.debut >= ESSAIS)) D.draft = null;
+  if (D.prog) {
+    D.prog.debut = PROGRAMME.debut;
+    // Le cran de charge appris pendant un essai ne vaut rien non plus.
+    const vus = new Set(faux.flatMap(l => l.exos.map(e => e.id))), base = new Map(PROGRAMME.seances.flatMap(s => s.exos).map(e => [e.id, e.pas]));
+    for (const e of D.prog.seances.flatMap(s => s.exos)) if (vus.has(e.id) && base.get(e.id)) e.pas = base.get(e.id);
+  }
+  D.hist = vrais; D.aEnvoyer = D.aEnvoyer.filter(id => vrais.some(l => l.id === id)); garder();
+}
+oterEssais();
 
 function sauver(quoi) { if (quoi) D.sales[quoi] = Date.now(); garder(); clearTimeout(minuterie); minuterie = setTimeout(envoyer, 800); }
 const limite = p => Promise.race([p, new Promise((_, non) => setTimeout(() => non(new Error('délai')), 15000))]);
@@ -407,7 +421,7 @@ const A = {
       const neuves = r.hist.filter(l => !D.hist.some(x => x.id === l.id));
       D.hist = [...D.hist, ...neuves].sort((a, b) => a.date < b.date ? 1 : -1); D.aEnvoyer.push(...neuves.map(l => l.id));
       if (r.prog) { D.prog = r.prog; if (!entame(D.draft)) D.draft = null; D.sales.prog = Date.now(); }
-      sauver(); fermer(); rafraichir();
+      oterEssais(); sauver(); fermer(); rafraichir();
     };
   },
   opt: b => { const f = options[+b.dataset.i][1]; fermer(); f(); }, fermer, enreg: () => surOK?.()
