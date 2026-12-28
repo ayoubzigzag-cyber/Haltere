@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Série</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#05060b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Série">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icone-180.png">
+<link rel="icon" href="icone-192.png">
+<link rel="preload" as="image" href="logos.webp">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="fond"><i class="c"></i><i class="r"></i><i class="v"></i></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><linearGradient id="gv" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="200" y2="200"><stop stop-color="#5be07c"/><stop offset="1" stop-color="#1fae45"/></linearGradient></svg>
+<main id="vue"></main>
+<div id="bas" class="bas"></div>
+<nav id="onglets" class="verre" aria-label="Onglets"></nav>
+<div id="feuille" hidden></div>
+<script src="programme.js"></script>
+<script src="figures.js"></script>
+<script src="coach.js"></script>
+<script src="app.js"></script>
+<script>navigator.serviceWorker?.register('sw.js').catch(() => {}); navigator.storage?.persist?.().catch(() => {});</script>
+</body>
+</html>
