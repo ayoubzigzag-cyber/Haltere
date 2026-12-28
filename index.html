@@ -26,6 +26,7 @@
 <script src="figures.js"></script>
 <script src="coach.js"></script>
 <script src="app.js"></script>
-<script>navigator.serviceWorker?.register('sw.js').catch(() => {}); navigator.storage?.persist?.().catch(() => {});</script>
+<script>{ const s = navigator.serviceWorker, deja = s?.controller; s?.register('sw.js').then(r => r.update()).catch(() => {}); s?.addEventListener('controllerchange', () => { if (deja && !document.querySelector('main.exo')) location.reload(); }); } // nouvelle version : on recharge, sauf en plein exercice
+ navigator.storage?.persist?.().catch(() => {});</script>
 </body>
 </html>
