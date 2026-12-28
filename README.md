@@ -6,3 +6,7 @@ Carnet de musculation : une série après l'autre, le repos se décompte tout se
 
 1. Ouvrir https://ayoubzigzag-cyber.github.io/Haltere/ dans Safari.
 2. Toucher Partager, puis « Sur l'écran d'accueil ».
+
+## Sauvegarde
+
+Rien n'est envoyé en ligne : si l'app est supprimée du téléphone, les séances partent avec. Dans l'historique (icône horloge), « Copier ma sauvegarde » donne un texte à garder dans une note, et « Restaurer une sauvegarde » le remet en place.
