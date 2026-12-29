@@ -52,6 +52,15 @@ function oterEssais() {
   }
   D.hist = vrais; D.aEnvoyer = D.aEnvoyer.filter(id => vrais.some(l => l.id === id)); garder();
 }
+// Version 2 du programme (29/12/2026). La première séance 1 avait été notée avec l'ancien : « Lombaires » y tenait la place des élévations latérales, à 6 kg.
+function majProgramme() {
+  if ((D.vProg || 1) < 2) for (const l of D.hist) {
+    const e = l.sid === 's1' && !l.exos.some(x => x.id === 'lathalt') && l.exos.find(x => x.id === 'lomb'); if (!e?.sets) continue;
+    Object.assign(e, { id: 'lathalt', nom: 'Élévations latérales', sets: e.sets.map(s => ({ ...s, kg: s.kg || 6 })) }); if (!D.aEnvoyer.includes(l.id)) D.aEnvoyer.push(l.id);
+  }
+  const p = C.majProgramme(D.prog, PROGRAMME); if (p !== D.prog) { D.prog = p; D.sales.prog = Date.now(); if (!entame(D.draft)) D.draft = null; }
+  D.vProg = PROGRAMME.v; garder();
+}
 oterEssais();
 
 function sauver(quoi) { if (quoi) D.sales[quoi] = Date.now(); garder(); clearTimeout(minuterie); minuterie = setTimeout(envoyer, 800); }
@@ -196,8 +205,8 @@ const VUES = {
   log() {
     const l = D.hist.find(x => x.id === V.id); if (!l) return VUES.histo();
     return nav('') + `<div class="titre"><div><h1>${esc(titreLog(l))}</h1><p>${Maj(date(l.date, { weekday: 'long', day: 'numeric', month: 'long' }))}${l.min ? ', ' + l.min + ' min' : ''}</p></div></div>
-      <div class="grp">${l.exos.map(e => `<div class="row">${img(e)}<span class="tx">${esc(e.nom)}<small>${e.sets ? detail(e.sets) : e.minutes + ' min'}</small></span></div>`).join('')}</div>
-      <div class="grp"><button class="row act rouge" data-a="suppr-log">Supprimer cette séance</button></div>`;
+      <div class="grp">${l.exos.map((e, i) => `<button class="row" data-a="log-exo" data-i="${i}">${img(e)}<span class="tx">${esc(e.nom)}<small>${e.sets ? detail(e.sets) : e.minutes + ' min'}</small></span>${I.chev}</button>`).join('')}</div>
+      <div class="grp"><button class="row act bleu" data-a="log-exo">Ajouter un exercice</button><button class="row act rouge" data-a="suppr-log">Supprimer cette séance</button></div>`;
   }
 };
 function detail(sets) {
@@ -424,6 +433,30 @@ const A = {
   },
   figure(b) { b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); },
   modif: b => modifier(V.sid, b.dataset.e), ajout: () => modifier(V.sid, null), 'modif-fin'() { V.modif = false; rafraichir(); },
+  // Corriger une séance passée : changer d'exercice, de charge ou de reps, en retirer ou en ajouter un.
+  'log-exo'(b) {
+    const l = D.hist.find(x => x.id === V.id), i = b.dataset.i == null ? -1 : +b.dataset.i, e = l.exos[i], card = !!e && !e.sets, tous = seances().flatMap(s => s.exos).filter(x => !!x.cardio === card);
+    if (e && !tous.some(x => x.id === e.id)) tous.unshift(e);
+    const serie = (s, j) => `<div class="row sr"><span>Série ${j + 1}</span><input class="l-k" inputmode="decimal" value="${s ? fmt(s.kg) : ''}" aria-label="Série ${j + 1}, kg" autocomplete="off"><i>kg ×</i><input class="l-r" inputmode="numeric" value="${s ? s.reps : ''}" aria-label="Série ${j + 1}, reps" autocomplete="off"></div>`;
+    feuille(`<div class="ft"><button data-a="fermer">Annuler</button><b>${e ? 'Corriger' : 'Ajouter'}</b><button data-a="enreg">OK</button></div><p class="err" id="err"></p>
+      <div class="grp"><label class="row"><span>Exercice</span><select id="l-ex">${tous.map(x => `<option value="${esc(x.id)}"${x.id === e?.id ? ' selected' : ''}>${esc(x.nom)}${x.note && !x.cardio && x.nom.startsWith('Élév') ? ', ' + esc(x.note.toLowerCase()) : ''}</option>`).join('')}</select></label></div>
+      ${card ? `<div class="grp">${champ('l-min', 'Minutes', e.minutes, 'numeric')}</div>` : `<div class="grp" id="l-sr">${(e?.sets || [null, null, null]).map(serie).join('')}</div><div class="grp"><button class="row act bleu" data-a="log-serie">Ajouter une série</button></div><p class="pied aide">Laisse les reps vides pour enlever une série.</p>`}
+      ${e ? '<div class="grp"><button class="row act rouge" data-a="log-oter">Retirer de cette séance</button></div>' : ''}`, 'haut');
+    A['log-serie'] = () => { const z = $('#l-sr'), k = z.querySelectorAll('.l-k'); z.insertAdjacentHTML('beforeend', serie(null, k.length)); if (k.length) z.lastElementChild.querySelector('.l-k').value = k[k.length - 1].value; };
+    const fini = () => { if (!D.aEnvoyer.includes(l.id)) D.aEnvoyer.push(l.id); sauver(); fermer(); rafraichir(); };
+    A['log-oter'] = () => { if (l.exos.length === 1) return void ($('#err').textContent = 'C’est le seul exercice : supprime plutôt la séance.'); l.exos.splice(i, 1); fini(); avis(`${e.nom} : retiré`, () => { l.exos.splice(i, 0, e); fini(); }); };
+    surOK = () => {
+      const id = $('#l-ex').value, m = tous.find(x => x.id === id), dit = t => void ($('#err').textContent = t), o = { id, nom: m.nom }; if (e?.leger) o.leger = true;
+      if (l.exos.some((x, j) => j !== i && x.id === id)) return dit(m.nom + ' est déjà dans cette séance.');
+      if (card) { o.minutes = Math.round(lire($('#l-min').value) || 0); if (!(o.minutes > 0 && o.minutes <= 300)) return dit('Indique une durée en minutes.'); }
+      else {
+        const k = [...document.querySelectorAll('.l-k')], r = [...document.querySelectorAll('.l-r')]; o.sets = [];
+        for (let j = 0; j < r.length; j++) { if (!r[j].value.trim()) continue; const reps = lire(r[j].value), kg = k[j].value.trim() ? lire(k[j].value) : 0; if (reps == null || reps > 200 || kg == null || kg > 999) return dit('La série ' + (j + 1) + ' n’est pas valable.'); o.sets.push({ kg, reps: Math.round(reps) }); }
+        if (!o.sets.length) return dit('Indique au moins une série.');
+      }
+      if (i < 0) { const c = l.exos.findIndex(x => !x.sets); l.exos.splice(c < 0 ? l.exos.length : c, 0, o); } else l.exos[i] = o; fini();
+    };
+  },
   'suppr-log'() { const id = V.id; choix('Cette séance sera effacée pour de bon.', [['Supprimer', () => { D.hist = D.hist.filter(l => l.id !== id); if (D.aEnvoyer.includes(id)) D.aEnvoyer = D.aEnvoyer.filter(x => x !== id); D.aEffacer.push(id); sauver(); aller({ nom: 'histo' }, 'recule'); }, 1]]); },
   sauvegarde() {
     const t = JSON.stringify({ serie: 1, prog: prog(), hist: D.hist, nut: { ...D.nut, jours: D.jours } }), f = new File([t], 'serie-' + new Date().toLocaleDateString('sv') + '.json', { type: 'application/json' });
@@ -443,9 +476,9 @@ const A = {
       const t = $('#f-rest').value.trim(), r = C.lireSauvegarde(t); if (!r) return void ($('#err').textContent = 'Ce n’est pas une sauvegarde de Série, ou elle est incomplète.');
       const neuves = r.hist.filter(l => !D.hist.some(x => x.id === l.id)), n = Nutri.lire(JSON.parse(t).nut);
       D.hist = [...D.hist, ...neuves].sort((a, b) => a.date < b.date ? 1 : -1); D.aEnvoyer.push(...neuves.map(l => l.id));
-      if (r.prog) { D.prog = r.prog; if (!entame(D.draft)) D.draft = null; D.sales.prog = Date.now(); }
+      if (r.prog) { if (r.prog.v < 2) D.vProg = 1; D.prog = r.prog; if (!entame(D.draft)) D.draft = null; D.sales.prog = Date.now(); }
       if (n) { const { jours, ...f } = Nutri.fusion({ ...D.nut, jours: D.jours }, n); D.nut = f; D.jours = jours; }
-      oterEssais(); sauver(); fermer(); rafraichir(); avis('Sauvegarde restaurée.');
+      oterEssais(); majProgramme(); sauver(); fermer(); rafraichir(); avis('Sauvegarde restaurée.');
     };
   },
   annuler() { const f = avisAnnuler; avisAnnuler = null; $('#avis').hidden = true; f?.(); },
@@ -483,6 +516,7 @@ Object.assign(VUES, NV.VUES); Object.assign(A, NV.A);
 if (window.visualViewport) { const v = visualViewport, m = () => document.documentElement.style.setProperty('--clavier', Math.max(0, Math.round(innerHeight - v.height)) + 'px'); v.addEventListener('resize', m); m(); }
 
 /* ---------- départ : si une séance est en cours, on rouvre pile au bon endroit ---------- */
+majProgramme();
 const d0 = D.draft;
 if (d0 && d0.exo && Date.now() - d0.vu < 3 * HEURE && seance(d0.sid)?.exos.some(e => e.id === d0.exo)) V = { nom: 'exo', sid: d0.sid, id: d0.exo };
 rafraichir(); battre(); setInterval(battre, 250); brancher();

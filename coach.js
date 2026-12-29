@@ -101,6 +101,19 @@ const Coach = (() => {
     const d = Math.round((maxKg(p) - maxKg(avant)) * 100) / 100;
     return d > 0 && d <= Math.max(5, maxKg(avant) * .1) ? d : ex.pas;
   }
+  // Nouveau programme sur un téléphone qui a déjà le sien : exercices, ordre et objectifs viennent du nouveau, les réglages personnels restent.
+  function majProgramme(ancien, neuf) {
+    if (!ancien || (ancien.v || 1) >= neuf.v) return ancien;
+    const vieux = new Map(ancien.seances.flatMap(s => s.exos).map(e => [e.id, e]));
+    return { ...JSON.parse(JSON.stringify(neuf)), repos: ancien.repos, son: ancien.son, seances: neuf.seances.map(s => ({ ...s, exos: s.exos.map(e => {
+      const a = vieux.get(e.id), o = JSON.parse(JSON.stringify(e)); if (!a) return o;
+      if (a.note) o.note = a.note;
+      for (const k of ['reglage', 'repos', 'fig']) if (a[k]) o[k] = a[k];
+      if (!e.cardio) { if (a.pas > 0) o.pas = a.pas; if (a.barre != null) o.barre = a.barre; else delete o.barre; }
+      return o;
+    }) })) };
+  }
+
   // Une sauvegarde collée est du texte venu d'ailleurs : on ne garde que les champs connus, au bon type. Rend { prog, hist } ou null.
   function lireSauvegarde(texte) {
     let j; try { j = JSON.parse(texte); } catch (e) { return null; }
@@ -122,9 +135,9 @@ const Coach = (() => {
       Object.assign(o, { series: Math.round(e.series), min: e.min, max: e.max, kg: kg.length ? kg : [0], pas: e.pas });
       if (nb(e.barre, 100)) o.barre = e.barre; if (nb(e.repos, 900) && e.repos >= 10) o.repos = e.repos; if (Array.isArray(e.ref)) o.ref = e.ref.filter(r => nb(r, 200)); return o;
     }).filter(Boolean) }));
-    return { hist, prog: seances.length ? { repos: nb(p.repos, 900) && p.repos >= 10 ? p.repos : 90, son: p.son !== false, debut: id(p.debut) ? p.debut : seances[0].id, seances } : null };
+    return { hist, prog: seances.length ? { v: nb(p.v, 1000) ? p.v : 1, repos: nb(p.repos, 900) && p.repos >= 10 ? p.repos : 90, son: p.son !== false, debut: id(p.debut) ? p.debut : seances[0].id, seances } : null };
   }
 
-  return { lireSauvegarde, fmt, enTout, maxKg, total, suite, seuil, duree, plan, conseil, presque, remarque, mieux, apprendrePas };
+  return { majProgramme, lireSauvegarde, fmt, enTout, maxKg, total, suite, seuil, duree, plan, conseil, presque, remarque, mieux, apprendrePas };
 })();
 if (typeof module !== 'undefined') module.exports = Coach;
