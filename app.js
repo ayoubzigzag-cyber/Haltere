@@ -13,6 +13,7 @@ const I = {
   chev: '<svg viewBox="0 0 9 15" class="chev" aria-hidden="true"><path d="m1.5 1.5 6 6-6 6"/></svg>', ok: svg('m5 12.8 4.6 4.7L19 7'), fait: svg('m5 12.8 4.6 4.7L19 7', 24, 'fait'),
   moins: svg('M5 12h14'), plus: svg('M5 12h14|M12 5v14'), halt: svg('M2.5 10.5v3|M5.5 7.5v9|M18.5 7.5v9|M21.5 10.5v3|M5.5 12h13'),
   etoile: svg('m12 3.6 2.600 5.300 5.800.850-4.200 4.100 1 5.800-5.200-2.750-5.200 2.750 1-5.800-4.200-4.100 5.800-.850Z'),
+  poignee: svg('M4 8h16|M4 12h16|M4 16h16'), joue: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.500v11l8.500-5.500z" fill="currentColor"/></svg>',
   pomme: svg('M12 7.6c-1.3-1-2.7-1.3-4-1C5.7 7.2 4.5 9.4 4.5 12.2c0 4 2.600 8.300 5 8.300 1 0 1.500-.5 2.500-.5s1.500.5 2.500.5c2.400 0 5-4.300 5-8.300 0-2.800-1.200-5-3.500-5.600-1.300-.3-2.700 0-4 1Z|M12 7.600c0-2.300 1-4 3-4.900')
 };
 
@@ -28,7 +29,7 @@ const lireCle = c => { const t = localStorage.getItem(c); if (!t) return null; c
   if (lu) Object.assign(D, lu);
   try { const j = new Date().toDateString(); if (lu && !casse && localStorage.getItem(CLE + '.jour') !== j) { localStorage.setItem(CLE + '.secours', JSON.stringify(D)); localStorage.setItem(CLE + '.jour', j); } } catch (e) {}
 }
-D.nut ||= JSON.parse(JSON.stringify(Nutri.DEPART)); D.jours ||= {};
+D.nut ||= JSON.parse(JSON.stringify(Nutri.DEPART)); D.nut.ordre ||= []; D.jours ||= {};
 let sature = false; // le téléphone refuse d'enregistrer : on le dit, au lieu de perdre des données en silence
 const garder = () => {
   const t = JSON.stringify(D); let ok = false;
@@ -133,8 +134,8 @@ const compte = s => { const n = s.exos.filter(e => !e.cardio).length; return n +
 
 /* ---------- navigation ---------- */
 let V = { nom: 'accueil' };
-function aller(v, sens = '') {
-  V = v; correction = null; rafraichir();
+function aller(v, sens = '', dir) {
+  G.depart(sens, dir); V = v; correction = null; rafraichir();
   const m = $('#vue'); m.classList.remove('avance', 'recule', 'fondu'); if (sens) { void m.offsetWidth; m.classList.add(sens); }
   scrollTo(0, 0); veille();
 }
@@ -143,9 +144,13 @@ function rafraichir() {
   if (V.sid && !seance(V.sid)) V = { nom: 'accueil' };
   if (V.nom === 'exo' && !seance(V.sid).exos.some(e => e.id === V.id)) V = { nom: 'seance', sid: V.sid };
   const m = $('#vue'); m.classList.toggle('exo', V.nom === 'exo'); hBas = ''; m.innerHTML = VUES[V.nom](); $('#bas').innerHTML = hBas;
-  $('#ajout').hidden = V.nom !== 'nutrition'; NV.apres();
-  const t = V.nom === 'accueil' || V.nom === 'nutrition', o = $('#onglets'); o.hidden = !t; o.dataset.v = V.nom; ambiance();
-  if (t && !o.firstChild) o.innerHTML = '<i></i>' + [['accueil', 'halt', 'Séances'], ['nutrition', 'pomme', 'Nutrition']].map(([v, i, n]) => `<button data-a="onglet" data-v="${v}">${I[i]}${n}</button>`).join('');
+  $('#ajout').hidden = V.nom !== 'nutrition'; NV.apres(); G.apres();
+  const t = V.nom === 'accueil' || V.nom === 'nutrition', o = $('#onglets'), vus = o.hidden; o.hidden = !t; o.dataset.v = V.nom; ambiance();
+  if (t && !o.firstChild) { // une rangée à toucher, et sa copie agrandie et colorée qui n'apparaît que sous la bulle de verre
+    const l = [['accueil', 'halt', 'Séances'], ['nutrition', 'pomme', 'Nutrition']];
+    o.innerHTML = `<div class="ong">${l.map(([v, i, n]) => `<button data-a="onglet" data-v="${v}">${I[i]}${n}</button>`).join('')}</div><i class="bulle"></i><div class="loupe" aria-hidden="true"><div class="ong">${l.map(([, i, n]) => `<span>${I[i]}${n}</span>`).join('')}</div></div>`;
+  }
+  if (t) G.onglet(V.nom === 'nutrition' ? 1 : 0, vus);
   if (t) o.querySelectorAll('button').forEach(b => b.dataset.v === V.nom ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
 }
 // La couleur du fond dit l'état : couleur de la séance, orange pendant le repos, vert quand c'est fini.
@@ -168,12 +173,12 @@ const VUES = {
     const d = D.draft, act = entame(d) && seance(d.sid), n = aLaUne();
     const lundi = jour(Date.now()); lundi.setDate(lundi.getDate() - (lundi.getDay() + 6) % 7);
     const jours = Array.from({ length: 7 }, (_, i) => { const j = new Date(lundi); j.setDate(j.getDate() + i); return j; }), auj = +jour(Date.now());
-    const faites = new Set(D.hist.map(l => +jour(l.date))), sem = jours.filter(j => faites.has(+j)).length, l0 = seances(), k = l0.indexOf(n);
+    const faites = new Set(D.hist.map(l => +jour(l.date))), sem = jours.filter(j => faites.has(+j)).length, l0 = seances();
     return `<div class="tete"><h1>Aujourd’hui</h1><button class="ico verre" data-a="histo" aria-label="Historique">${I.histo}</button></div>
       <section class="une"><button class="voir" data-a="seance" data-s="${n.id}"><small>${esc(sousTitre(n))}</small><h2>${esc(titre(n))}</h2><p>${act ? n.exos.filter(fini).length + ' sur ' + n.exos.length + ' faits' : compte(n) + ', environ ' + environ(n)}</p>${I.chev}</button>${act ? jauge(n.exos.map(fini)) : ''}
       <button class="btn" data-a="${act ? 'reprendre' : 'commencer'}" data-s="${n.id}">${act ? 'Reprendre' : 'Commencer'}</button></section>
       <div class="grp sem" role="img" aria-label="${sem} ${sem > 1 ? 'jours' : 'jour'} d’entraînement cette semaine">${jours.map((j, i) => `<div>${'LMMJVSD'[i]}${faites.has(+j) ? coche() : `<span class="etat ${+j === auj ? 'auj' : 'non'}">${j.getDate()}</span>`}</div>`).join('')}</div>
-      ${l0.length > 1 ? '<h2 class="lab">Ensuite</h2>' : ''}<div class="grp">${[...l0.slice(k + 1), ...l0.slice(0, k)].map(s => { const l = D.hist.find(x => x.sid === s.id), q = l && quand(l.date); return `<button class="row" data-a="seance" data-s="${s.id}">${img(s.exos[0] || {})}<span class="tx">${esc(titre(s))}<small>${esc([sousTitre(s), q && (sousTitre(s) ? q[0].toLowerCase() + q.slice(1) : q)].filter(Boolean).join(', '))}</small></span>${l && new Date(l.date) >= lundi ? coche() : RIEN}</button>`; }).join('')}</div>`;
+      <h2 class="lab">${l0.length > 1 ? `Tes ${l0.length} séances` : 'Ta séance'}</h2><div class="grp">${l0.map(s => { const l = D.hist.find(x => x.sid === s.id), q = l && quand(l.date); const ici = s === n, en = ici && act; return `<button class="row${ici ? ' suiv' : ''}" data-a="seance" data-s="${s.id}">${img(s.exos[0] || {})}<span class="tx">${esc(titre(s))}<small>${esc([sousTitre(s), en ? 'en cours' : ici ? 'à faire maintenant' : q && (sousTitre(s) ? q[0].toLowerCase() + q.slice(1) : q)].filter(Boolean).join(', '))}</small></span>${en ? mini(s.exos.length, s.exos.filter(fini).length) : ici ? `<span class="etat ici">${I.joue}</span>` : l && new Date(l.date) >= lundi ? coche() : RIEN}</button>`; }).join('')}</div>`;
   },
   seance() {
     const s = seance(V.sid), a = enCours(s.id), reste = s.exos.filter(e => !(a && (fini(e) || D.draft.passe[e.id]))).length;
@@ -326,8 +331,8 @@ function cloturer() {
 let surOK = null, options = [];
 let avisFin = null, avisAnnuler = null;
 function avis(texte, annuler) { const a = $('#avis'); avisAnnuler = annuler || null; a.innerHTML = `<span>${esc(texte)}</span>${annuler ? '<button data-a="annuler">Annuler</button>' : ''}`; a.hidden = false; clearTimeout(avisFin); avisFin = setTimeout(() => a.hidden = true, annuler ? 6000 : 4000); }
-function feuille(h, menu) { const f = $('#feuille'); f.innerHTML = `<div role="dialog" aria-modal="true">${h}</div>`; f.className = menu === true ? 'menu' : menu || ''; f.hidden = false; }
-function fermer() { $('#feuille').hidden = true; $('#feuille').innerHTML = ''; surOK = null; }
+function feuille(h, menu) { const f = $('#feuille'); f.innerHTML = `<div role="dialog" aria-modal="true">${h}</div>`; const c = 'feuille ' + (menu === true ? 'menu' : menu || ''), deja = !f.hidden && f.dataset.c === c; f.dataset.c = c; f.className = c + (deja ? ' deja' : ''); f.hidden = false; }
+function fermer(de) { G.sortie(typeof de === 'number' ? de : 0); $('#feuille').hidden = true; $('#feuille').innerHTML = ''; surOK = null; }
 function choix(q, o) { options = o; feuille(`${q ? `<p class="q">${q}</p>` : ''}<div class="grp">${o.map(([n, , r], i) => `<button class="row act${r ? ' rouge' : ''}" data-a="opt" data-i="${i}">${n}</button>`).join('')}</div>${q ? '<button class="btn doux" data-a="fermer">Annuler</button>' : ''}`, !q); }
 const champ = (id, n, v, m) => `<label class="row"><span>${n}</span><input id="${id}" value="${esc(v)}" ${m ? `inputmode="${m}"` : ''} autocomplete="off"></label>`;
 function modifier(sid, id) {
@@ -375,7 +380,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { ba
 /* ---------- gestes ---------- */
 let dernier = 0;
 const A = {
-  onglet: b => { if (V.nom !== b.dataset.v) aller({ nom: b.dataset.v }, 'fondu'); },
+  onglet: b => { if (V.nom !== b.dataset.v) aller({ nom: b.dataset.v }, 'fondu', b.dataset.v === 'nutrition' ? 1 : -1); },
   accueil: () => aller({ nom: 'accueil' }, 'recule'),
   histo: () => aller({ nom: 'histo' }, 'avance'),
   log: b => aller({ nom: 'log', id: b.dataset.i }, 'avance'),
@@ -509,11 +514,14 @@ document.addEventListener('input', e => { const f = e.target.dataset?.f, v = lir
 document.addEventListener('focusout', e => { const f = e.target.dataset?.f; if (f && e.target.isConnected && D.draft && V.nom === 'exo') { const ex = exoCourant(); e.target.value = fmt(f === 'min' ? D.draft.min[ex.id] ?? ex.minutes : valeur(ex)[f]); } });
 
 /* ---------- nutrition ---------- */
-const NUT = ['nutrition', 'jour', 'jours', 'aliments', 'repas'];
+const NUT = ['nutrition', 'jour', 'jours', 'liste'];
 const NV = NutritionVues({ D, $, esc, lire, I, nav, bas, feuille, fermer, choix, champ, aller, rafraichir, garder, coche, avis, date, Maj, V: () => V, A: () => A, surOK: f => surOK = f });
 Object.assign(VUES, NV.VUES); Object.assign(A, NV.A);
 // Le clavier de l'iPhone recouvre le bas de l'écran : les feuilles s'arrêtent au-dessus.
 if (window.visualViewport) { const v = visualViewport, m = () => document.documentElement.style.setProperty('--clavier', Math.max(0, Math.round(innerHeight - v.height)) + 'px'); v.addEventListener('resize', m); m(); }
+
+const G = Gestes({ $, A, fermer, allerOnglet: i => A.onglet({ dataset: { v: i ? 'nutrition' : 'accueil' } }),
+  retablir() { const v = V, e = D.draft?.exo; return () => { V = v; if (D.draft && e) { D.draft.exo = e; sauver('draft'); } rafraichir(); battre(); veille(); }; } });
 
 /* ---------- départ : si une séance est en cours, on rouvre pile au bon endroit ---------- */
 majProgramme();

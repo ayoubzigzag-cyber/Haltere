@@ -22,13 +22,14 @@
 <div id="bas" class="bas"></div>
 <button id="ajout" class="ico verre" data-a="n-choisir" aria-label="Ajouter un aliment" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button>
 <nav id="onglets" class="verre" aria-label="Onglets"></nav>
-<div id="feuille" hidden></div>
+<div id="feuille" class="feuille" hidden></div>
 <div id="avis" role="status" hidden></div>
 <script src="programme.js"></script>
 <script src="figures.js"></script>
 <script src="coach.js"></script>
 <script src="nutrition.js"></script>
 <script src="nutrition-vues.js"></script>
+<script src="gestes.js"></script>
 <script src="app.js"></script>
 <script>{ const s = navigator.serviceWorker, deja = s?.controller; s?.register('sw.js').then(r => r.update()).catch(() => {}); s?.addEventListener('controllerchange', () => { if (deja && !document.querySelector('main.exo')) location.reload(); }); } // nouvelle version : on recharge, sauf en plein exercice
  navigator.storage?.persist?.().catch(() => {});</script>

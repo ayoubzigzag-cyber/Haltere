@@ -6,7 +6,7 @@ const Nutri = (() => {
   const ETATS = { cru: 'Cru', cuit: 'Cuit', '': 'Sans objet' };
   const FIN_DE_JOUR = 4; // heures : ce qui est mangé avant 4 h du matin compte pour la veille
   const DEPART = {
-    obj: { kcal: 2000, pmin: 170, pmax: 180 }, repas: [],
+    obj: { kcal: 2000, pmin: 170, pmax: 180 }, repas: [], ordre: [],
     foods: [
       { id: 'poulet', nom: 'Blanc de poulet', kcal: 160, prot: 31, ref: 100, unite: 'g', etat: 'cuit', fav: true },
       // Ciqual (Anses), code 4008 : pomme de terre, sans peau, crue.
@@ -43,11 +43,13 @@ const Nutri = (() => {
     for (const k of Object.keys(jours).sort().reverse()) for (const e of [...jours[k].e].reverse()) if (e.aid === aid && e.unite === unite && !r.includes(e.q)) { r.push(e.q); if (r.length === n) return r; }
     return r;
   }
-  // Favoris d'abord, puis les plus utilisés sur les 30 derniers jours notés.
-  function rapides(foods, jours) {
-    const n = {}; for (const k of Object.keys(jours).sort().slice(-30)) for (const e of jours[k].e) n[e.aid] = (n[e.aid] || 0) + 1;
-    return foods.filter(f => f.fav || n[f.id]).sort((a, b) => (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || (n[b.id] || 0) - (n[a.id] || 0) || a.nom.localeCompare(b.nom, 'fr'));
+  // Les favoris, repas et aliments mélangés, dans l'ordre choisi. Rien n'y entre tout seul : il faut toucher l'étoile.
+  function favoris(nut) {
+    const l = [...nut.repas.filter(r => r.fav !== false).map(x => ({ t: 'repas', x })), ...nut.foods.filter(f => f.fav).map(x => ({ t: 'aliment', x }))], rang = i => { const k = (nut.ordre || []).indexOf(i.x.id); return k < 0 ? 1e6 : k; };
+    return l.map((i, n) => [rang(i), n, i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(a => a[2]);
   }
+  // Déplacer un élément d'une liste, sans toucher à l'original.
+  const deplacer = (l, de, vers) => { const r = [...l]; r.splice(Math.max(0, Math.min(r.length, vers)), 0, r.splice(de, 1)[0]); return r; };
 
   const simple = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/œ/gi, 'oe').toLowerCase().trim();
   // Refus : fiche incomplète ou doublon. Rend un texte, ou '' si tout va bien.
@@ -81,15 +83,15 @@ const Nutri = (() => {
       const e = l(j?.e).filter(x => id(x.id) && base(x) && qte(x)).map(x => ({ id: x.id, at: nb(x.at, 1e14) && x.at ? x.at : null, aid: id(x.aid) ? x.aid : '', ...val(x), q: x.q }));
       if (e.length) jours[k] = { e, obj: obj(j.obj) || { ...DEPART.obj } };
     }
-    return { obj: obj(n.obj), jours, foods: l(n.foods).filter(f => id(f.id) && base(f)).map(f => ({ id: f.id, ...val(f), fav: f.fav === true })),
-      repas: l(n.repas).filter(r => id(r.id) && txt(r.nom)).map(r => ({ id: r.id, nom: txt(r.nom), items: l(r.items).filter(i => base(i) && qte(i)).map(i => ({ aid: id(i.aid) ? i.aid : '', ...val(i), q: i.q })) })).filter(r => r.items.length) };
+    return { obj: obj(n.obj), jours, ordre: (Array.isArray(n.ordre) ? n.ordre : []).filter(id).slice(0, 1000), foods: l(n.foods).filter(f => id(f.id) && base(f)).map(f => ({ id: f.id, ...val(f), fav: f.fav === true })),
+      repas: l(n.repas).filter(r => id(r.id) && txt(r.nom)).map(r => ({ id: r.id, nom: txt(r.nom), fav: r.fav !== false, items: l(r.items).filter(i => base(i) && qte(i)).map(i => ({ aid: id(i.aid) ? i.aid : '', ...val(i), q: i.q })) })).filter(r => r.items.length) };
   }
   // Fusion : la sauvegarde l'emporte pour les fiches et les objectifs ; les lignes du journal s'ajoutent sans doublon.
   function fusion(ici, s) {
     const par = (a, b) => [...b, ...a.filter(x => !b.some(y => y.id === x.id))], jours = { ...ici.jours };
     for (const [k, j] of Object.entries(s.jours)) jours[k] = jours[k] ? { obj: jours[k].obj, e: [...jours[k].e, ...j.e.filter(x => !jours[k].e.some(y => y.id === x.id))].sort((a, b) => (a.at || 0) - (b.at || 0)) } : j;
-    return { obj: s.obj || ici.obj, foods: par(ici.foods, s.foods), repas: par(ici.repas, s.repas), jours };
+    return { obj: s.obj || ici.obj, ordre: [...new Set([...(s.ordre || []), ...(ici.ordre || [])])], foods: par(ici.foods, s.foods), repas: par(ici.repas, s.repas), jours };
   }
-  return { UNITES, ETATS, DEPART, pour, total, nK, nP, nQ, quantite, bilan, cle, deCle, ligne, deRepas, recentes, rapides, simple, refus, doute, lire, fusion };
+  return { UNITES, ETATS, DEPART, pour, total, nK, nP, nQ, quantite, bilan, cle, deCle, ligne, deRepas, recentes, favoris, deplacer, simple, refus, doute, lire, fusion };
 })();
 if (typeof module !== 'undefined') module.exports = Nutri;
