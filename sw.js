@@ -1,5 +1,5 @@
 // Garde toute l'app sur le téléphone : elle s'ouvre sans réseau. Une nouvelle version se télécharge en fond et sert à l'ouverture suivante.
-const V = 'serie-937c930e69', F = ["./","style.css","app.js","coach.js","figures.js","nutrition.js","nutrition-vues.js","gestes.js","programme.js","manifest.webmanifest","logos.webp","icone-180.png","icone-192.png","icone-512.png"];
+const V = 'serie-c06a9b9b7b', F = ["./","style.css","app.js","coach.js","figures.js","nutrition.js","nutrition-vues.js","gestes.js","programme.js","manifest.webmanifest","decor/banc.webp","decor/escalier.webp","decor/halteres.webp","decor/dips.webp","decor/violet.webp","decor/orange.webp","decor/vert.webp","logos.webp","icone-180.png","icone-192.png","icone-512.png"];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(F.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('serie-') && x !== V).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

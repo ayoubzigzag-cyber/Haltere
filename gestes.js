@@ -133,5 +133,10 @@ const Gestes = x => {
   /* ---------- les choix à plusieurs segments : la pastille glisse du précédent au nouveau ---------- */
   let seg = null;
   function apres() { ouverte = null; const s = $('#vue .seg.gl'); if (!s) { seg = null; return; } const n = +s.dataset.s, i = s.querySelector('i'); i.style.transform = `translateX(${n * 100}%)`; if (seg != null && seg !== n && !calme.matches) i.animate([{ transform: `translateX(${seg * 100}%)` }, { transform: `translateX(${n * 100}%)` }], { duration: 420, easing: 'cubic-bezier(.32,.72,0,1)' }); seg = n; }
-  return { depart, sortie, onglet, apres, get tient() { return b.tient; } };
+  /* ---------- le décor vit avec le défilement : il s'étire quand on tire, il s'éloigne et s'assombrit quand on descend ---------- */
+  let pend = 0;
+  addEventListener('scroll', () => { if (!pend) pend = requestAnimationFrame(() => { pend = 0; const c = $('#vue .cine'); if (!c) return; const y = scrollY, h = c.offsetHeight || 1; c.style.transform = y < 0 ? `translateY(${y}px) scale(${1 - y / h})` : calme.matches ? '' : `translateY(${y * .42}px)`; c.style.opacity = y > 0 ? Math.max(.25, 1 - y / h) : 1; }); }, { passive: true });
+  function eclat() { const e = $('#eclat'); if (calme.matches) return; e.classList.remove('va'); void e.offsetWidth; e.classList.add('va'); clearTimeout(eclat.h); eclat.h = setTimeout(() => e.classList.remove('va'), 1600); }
+
+  return { eclat, depart, sortie, onglet, apres, get tient() { return b.tient; } };
 };

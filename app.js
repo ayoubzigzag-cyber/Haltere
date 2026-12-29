@@ -137,7 +137,7 @@ let V = { nom: 'accueil' };
 function aller(v, sens = '', dir) {
   G.depart(sens, dir); V = v; correction = null; rafraichir();
   const m = $('#vue'); m.classList.remove('avance', 'recule', 'fondu'); if (sens) { void m.offsetWidth; m.classList.add(sens); }
-  scrollTo(0, 0); veille();
+  scrollTo(0, 0); veille(); G.eclat();
 }
 function rafraichir() {
   const a = document.activeElement; if (a && a.tagName === 'INPUT' && a.closest('main')) return; // jamais pendant une saisie
@@ -153,14 +153,17 @@ function rafraichir() {
   if (t) G.onglet(V.nom === 'nutrition' ? 1 : 0, vus);
   if (t) o.querySelectorAll('button').forEach(b => b.dataset.v === V.nom ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
 }
-// La couleur du fond dit l'état : couleur de la séance, orange pendant le repos, vert quand c'est fini.
+// La couleur du fond dit l'état : violet, orange pendant le repos, vert quand c'est fini.
 function ambiance() {
-  const sid = V.sid || (V.nom === 'bilan' || V.nom === 'log' ? D.hist.find(l => l.id === V.id)?.sid : V.nom === 'accueil' ? aLaUne().id : null), i = seances().findIndex(s => s.id === sid);
-  document.body.dataset.t = NUT.includes(V.nom) ? 'n' : Math.max(0, i) % 4;
   const ex = V.nom === 'exo' && exoCourant(), e = V.nom === 'bilan' || (ex && fini(ex)) ? 'fini' : ex && D.draft.repos?.fin > Date.now() ? 'repos' : '';
   if (e) document.body.dataset.e = e; else delete document.body.dataset.e;
 }
 const aLaUne = () => entame(D.draft) && seance(D.draft.sid) || prochaine();
+// Le décor 3D d'une séance : choisi par ce qu'on y travaille, sinon par son rang.
+const DECORS = ['banc', 'escalier', 'halteres', 'dips'], PAR_EXO = { bench: 0, incline: 0, press: 1, legcurl: 1, legext: 1, thrust: 1, adduct: 1, ohp: 2, curlbarre: 2, curlassis: 2, neutre: 2, pecdeck: 3, dips: 3, triceps: 3, overhead: 3 };
+function decor(sid) { const l = seances(), i = l.findIndex(s => s.id === sid), k = PAR_EXO[l[i]?.exos[0]?.id]; return DECORS[k ?? Math.max(0, i) % 4]; }
+const cine = (sid, h) => `<div class="cine ${decor(sid)}" style="--im:url(decor/${decor(sid)}.webp);--h:${h}" aria-hidden="true"><i></i></div>`;
+const long = t => t.length > 12 ? ' class="long"' : '';
 const coche = (c = '') => `<span class="etat oui ${c}">${I.ok}</span>`, RIEN = '<span class="etat non"></span>';
 const jauge = l => `<div class="jauge">${l.map(x => `<i class="${x ? 'on' : ''}"></i>`).join('')}</div>`;
 const nav = (titre, droite = '<span></span>') => `<div class="nav"><button class="ico verre" data-a="retour" aria-label="Retour">${I.retour}</button><b>${titre}</b>${droite}</div>`;
@@ -174,15 +177,15 @@ const VUES = {
     const lundi = jour(Date.now()); lundi.setDate(lundi.getDate() - (lundi.getDay() + 6) % 7);
     const jours = Array.from({ length: 7 }, (_, i) => { const j = new Date(lundi); j.setDate(j.getDate() + i); return j; }), auj = +jour(Date.now());
     const faites = new Set(D.hist.map(l => +jour(l.date))), sem = jours.filter(j => faites.has(+j)).length, l0 = seances();
-    return `<div class="tete"><h1>Aujourd’hui</h1><button class="ico verre" data-a="histo" aria-label="Historique">${I.histo}</button></div>
-      <section class="une"><button class="voir" data-a="seance" data-s="${n.id}"><small>${esc(sousTitre(n))}</small><h2>${esc(titre(n))}</h2><p>${act ? n.exos.filter(fini).length + ' sur ' + n.exos.length + ' faits' : compte(n) + ', environ ' + environ(n)}</p>${I.chev}</button>${act ? jauge(n.exos.map(fini)) : ''}
-      <button class="btn" data-a="${act ? 'reprendre' : 'commencer'}" data-s="${n.id}">${act ? 'Reprendre' : 'Commencer'}</button></section>
-      <div class="grp sem" role="img" aria-label="${sem} ${sem > 1 ? 'jours' : 'jour'} d’entraînement cette semaine">${jours.map((j, i) => `<div>${'LMMJVSD'[i]}${faites.has(+j) ? coche() : `<span class="etat ${+j === auj ? 'auj' : 'non'}">${j.getDate()}</span>`}</div>`).join('')}</div>
-      <h2 class="lab">${l0.length > 1 ? `Tes ${l0.length} séances` : 'Ta séance'}</h2><div class="grp">${l0.map(s => { const l = D.hist.find(x => x.sid === s.id), q = l && quand(l.date); const ici = s === n, en = ici && act; return `<button class="row${ici ? ' suiv' : ''}" data-a="seance" data-s="${s.id}">${img(s.exos[0] || {})}<span class="tx">${esc(titre(s))}<small>${esc([sousTitre(s), en ? 'en cours' : ici ? 'à faire maintenant' : q && (sousTitre(s) ? q[0].toLowerCase() + q.slice(1) : q)].filter(Boolean).join(', '))}</small></span>${en ? mini(s.exos.length, s.exos.filter(fini).length) : ici ? `<span class="etat ici">${I.joue}</span>` : l && new Date(l.date) >= lundi ? coche() : RIEN}</button>`; }).join('')}</div>`;
+    return cine(n.id, 'calc(var(--top) + var(--sc) + 230px)') + `<div class="tete"><h1>Aujourd’hui</h1><button class="ico verre" data-a="histo" aria-label="Historique">${I.histo}</button></div>
+      <section class="scene"><button class="voir" data-a="seance" data-s="${n.id}"><small>${esc(sousTitre(n))}</small><h2${long(titre(n))}>${esc(titre(n))}</h2><p>${act ? n.exos.filter(fini).length + ' sur ' + n.exos.length + ' faits' : compte(n) + ', environ ' + environ(n)}</p>${I.chev}</button>${act ? jauge(n.exos.map(fini)) : ''}
+      <button class="btn" data-a="${act ? 'reprendre' : 'commencer'}" data-s="${n.id}">${I.joue}${act ? 'Reprendre' : 'Commencer'}</button></section>
+      <div class="grp sem neon" role="img" aria-label="${sem} ${sem > 1 ? 'jours' : 'jour'} d’entraînement cette semaine">${jours.map((j, i) => `<div>${'LMMJVSD'[i]}${faites.has(+j) ? coche() : `<span class="etat ${+j === auj ? 'auj' : 'non'}">${j.getDate()}</span>`}</div>`).join('')}</div>
+      <h2 class="lab">${l0.length > 1 ? `Tes ${l0.length} séances` : 'Ta séance'}</h2><div class="cartes neon">${l0.map(s => { const l = D.hist.find(x => x.sid === s.id), q = l && quand(l.date); const ici = s === n, en = ici && act; return `<button class="carte${ici ? ' suiv' : ''}" data-a="seance" data-s="${s.id}">${img(s.exos[0] || {})}<span class="tx">${esc(titre(s))}<small>${esc([sousTitre(s), en ? 'en cours' : ici ? 'à faire maintenant' : q && (sousTitre(s) ? q[0].toLowerCase() + q.slice(1) : q)].filter(Boolean).join(', '))}</small></span>${en ? mini(s.exos.length, s.exos.filter(fini).length) : ici ? `<span class="etat ici">${I.joue}</span>` : l && new Date(l.date) >= lundi ? coche() : RIEN}</button>`; }).join('')}</div>`;
   },
   seance() {
     const s = seance(V.sid), a = enCours(s.id), reste = s.exos.filter(e => !(a && (fini(e) || D.draft.passe[e.id]))).length;
-    return nav('', `<button class="ico verre" data-a="menu-seance" aria-label="Options">${I.menu}</button>`) + `<div class="titre"><div><h1>${esc(titre(s))}</h1><p>${esc(sousTitre(s))}</p></div></div>${a ? `<div class="avancee"><b>${s.exos.filter(fini).length} sur ${s.exos.length}</b> faits${jauge(s.exos.map(fini))}</div>` : ''}
+    return nav('', `<button class="ico verre" data-a="menu-seance" aria-label="Options">${I.menu}</button>`) + cine(s.id, 'calc(var(--top) + clamp(250px,36vh,330px))') + `<div class="surscene"><p>${esc(sousTitre(s))}</p><h1${long(titre(s))}>${esc(titre(s))}</h1></div>${a ? `<div class="avancee"><b>${s.exos.filter(fini).length} sur ${s.exos.length}</b> faits${jauge(s.exos.map(fini))}</div>` : ''}
       <div class="grp">${s.exos.map(e => {
         const f = a && fini(e), n = a ? faits(e.id).length : 0, c = !n && !f && !(a && D.draft.plan[e.id]) && conseilDe(e);
         const droite = f ? coche() : a && D.draft.passe[e.id] ? '<span class="val">Passé</span>' : n ? mini(nbSeries(e), n) : (c ? `<span class="coup">${c.delta > 0 ? '+' : '−'}${fmt(Math.abs(c.delta))} kg</span>` : '') + (V.modif ? '' : RIEN);
@@ -202,14 +205,14 @@ const VUES = {
       const c = conseilDe(ex); if (c) suite.push([e.nom, charge(c.kg), ex]); else if (C.presque(ex, h)) suite.push([e.nom, 'Encore une', ex]);
     }
     const liste = (t, r) => r.length ? `<h2 class="lab">${t}</h2><div class="grp">${r.map(([a, b, e]) => `<div class="row">${img(e)}<span class="tx">${esc(a)}</span><span class="val v">${b}</span></div>`).join('')}</div>` : '';
-    return `<div class="bilan">${coche('pop')}<h1>Séance terminée</h1><p>${[n ? n + (n > 1 ? ' séries' : ' série') : '', l.min ? l.min + ' min' : ''].filter(Boolean).join(' en ')}</p></div>` + liste('Mieux que la dernière fois', mieux) + liste('Bientôt plus lourd', suite.filter(x => x[1] === 'Encore une')) + liste('La prochaine fois', suite.filter(x => x[1] !== 'Encore une')) + bas('<button class="btn" data-a="accueil">OK</button>');
+    return cine(l.sid, 'calc(var(--top) + var(--sc) + 230px)') + `<div class="bilan">${coche('pop')}<h1>Séance terminée</h1><p>${[n ? n + (n > 1 ? ' séries' : ' série') : '', l.min ? l.min + ' min' : ''].filter(Boolean).join(' en ')}</p></div>` + liste('Mieux que la dernière fois', mieux) + liste('Bientôt plus lourd', suite.filter(x => x[1] === 'Encore une')) + liste('La prochaine fois', suite.filter(x => x[1] !== 'Encore une')) + bas('<button class="btn" data-a="accueil">OK</button>');
   },
   histo() {
-    return nav('') + '<div class="titre"><h1>Historique</h1></div>' + (D.hist.length ? `<div class="grp">${D.hist.slice(0, 200).map(l => `<button class="row" data-a="log" data-i="${esc(l.id)}" data-t="${Math.max(0, seances().findIndex(s => s.id === l.sid)) % 4}">${img(l.exos[0] || {})}<span class="tx">${esc(titreLog(l))}<small>${Maj(date(l.date, { weekday: 'long', day: 'numeric', month: 'long' }))}</small></span>${l.min ? `<span class="val">${l.min} min</span>` : ''}${I.chev}</button>`).join('')}</div>` : `<div class="vide"><span>${I.histo}</span><h2>Rien pour l’instant</h2><p>Ta première séance terminée apparaîtra ici.</p></div>`) + '<div class="grp"><button class="row act bleu" data-a="sauvegarde">Sauvegarde</button></div>';
+    return nav('') + '<div class="titre"><h1>Historique</h1></div>' + (D.hist.length ? `<div class="grp">${D.hist.slice(0, 200).map(l => `<button class="row" data-a="log" data-i="${esc(l.id)}">${img(l.exos[0] || {})}<span class="tx">${esc(titreLog(l))}<small>${Maj(date(l.date, { weekday: 'long', day: 'numeric', month: 'long' }))}</small></span>${l.min ? `<span class="val">${l.min} min</span>` : ''}${I.chev}</button>`).join('')}</div>` : `<div class="vide"><span>${I.histo}</span><h2>Rien pour l’instant</h2><p>Ta première séance terminée apparaîtra ici.</p></div>`) + '<div class="grp"><button class="row act bleu" data-a="sauvegarde">Sauvegarde</button></div>';
   },
   log() {
     const l = D.hist.find(x => x.id === V.id); if (!l) return VUES.histo();
-    return nav('') + `<div class="titre"><div><h1>${esc(titreLog(l))}</h1><p>${Maj(date(l.date, { weekday: 'long', day: 'numeric', month: 'long' }))}${l.min ? ', ' + l.min + ' min' : ''}</p></div></div>
+    return nav('') + cine(l.sid, 'calc(var(--top) + clamp(250px,36vh,330px))') + `<div class="surscene"><p>${Maj(date(l.date, { weekday: 'long', day: 'numeric', month: 'long' }))}${l.min ? ', ' + l.min + ' min' : ''}</p><h1${long(titreLog(l))}>${esc(titreLog(l))}</h1></div>
       <div class="grp">${l.exos.map((e, i) => `<button class="row" data-a="log-exo" data-i="${i}">${img(e)}<span class="tx">${esc(e.nom)}<small>${e.sets ? detail(e.sets) : e.minutes + ' min'}</small></span>${I.chev}</button>`).join('')}</div>
       <div class="grp"><button class="row act bleu" data-a="log-exo">Ajouter un exercice</button><button class="row act rouge" data-a="suppr-log">Supprimer cette séance</button></div>`;
   }
