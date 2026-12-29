@@ -134,10 +134,13 @@ const compte = s => { const n = s.exos.filter(e => !e.cardio).length; return n +
 
 /* ---------- navigation ---------- */
 let V = { nom: 'accueil' };
+// Le décor et le titre n'entrent en scène qu'une fois, à l'ouverture de l'app ou d'un onglet : jamais au retour ni quand l'écran se met à jour.
+function arrive(m) { m.classList.add('arrive'); clearTimeout(arrive.h); arrive.h = setTimeout(() => m.classList.remove('arrive'), 1500); }
 function aller(v, sens = '', dir) {
   G.depart(sens, dir); V = v; correction = null; rafraichir();
-  const m = $('#vue'); m.classList.remove('avance', 'recule', 'fondu'); if (sens) { void m.offsetWidth; m.classList.add(sens); }
-  scrollTo(0, 0); veille(); G.eclat();
+  const m = $('#vue'); m.classList.remove('avance', 'recule', 'fondu', 'arrive'); if (sens) { void m.offsetWidth; m.classList.add(sens); }
+  if (sens === 'fondu') arrive(m);
+  scrollTo(0, 0); veille();
 }
 function rafraichir() {
   const a = document.activeElement; if (a && a.tagName === 'INPUT' && a.closest('main')) return; // jamais pendant une saisie
@@ -530,5 +533,5 @@ const G = Gestes({ $, A, fermer, allerOnglet: i => A.onglet({ dataset: { v: i ? 
 majProgramme();
 const d0 = D.draft;
 if (d0 && d0.exo && Date.now() - d0.vu < 3 * HEURE && seance(d0.sid)?.exos.some(e => e.id === d0.exo)) V = { nom: 'exo', sid: d0.sid, id: d0.exo };
-rafraichir(); battre(); setInterval(battre, 250); brancher();
+arrive($('#vue')); rafraichir(); battre(); setInterval(battre, 250); brancher();
 }

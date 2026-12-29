@@ -33,15 +33,12 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:ro
 #fond i{--a:#6a2be0;--b:#4a63ff;--l:url(decor/violet.webp)}#fond .r{--a:#d86400;--b:#ff5a3c;--l:url(decor/orange.webp)}#fond .v{--a:#0f9a40;--b:#10b5a0;--l:url(decor/vert.webp)}
 #fond i::before,#fond i::after{content:"";mix-blend-mode:screen;position:absolute;left:0;right:0;aspect-ratio:393/240;background:var(--l) 0 0/100% 200% no-repeat}#fond i::before{top:0}#fond i::after{bottom:0;background-position:0 100%}
 body:not([data-e]) #fond .c,[data-e=repos] #fond .r,[data-e=fini] #fond .v{opacity:1}
-/* à chaque ouverture d'écran, un éclat parcourt une fois les traînées du bas */
-#eclat{position:fixed;left:0;right:0;bottom:0;z-index:-1;aspect-ratio:393/240;pointer-events:none;opacity:0;display:none;mask:url(decor/violet.webp) 0 100%/100% 200% no-repeat;mask-mode:luminance;overflow:hidden}@supports(mask-mode:luminance){#eclat{display:block}}
-#eclat::before{content:"";position:absolute;inset:0 auto 0 0;width:42%;background:linear-gradient(90deg,transparent,#fff,transparent)}#eclat.va{opacity:1}#eclat.va::before{animation:eclat 1.5s cubic-bezier(.4,0,.3,1) both}@keyframes eclat{from{transform:translateX(-110%)}to{transform:translateX(260%)}}
 
 /* le décor de la séance : plein écran en largeur, il s'étire quand on tire vers le bas et s'éloigne quand on descend */
 .cine{position:absolute;z-index:-1;top:0;left:50%;width:100vw;height:var(--h);margin-left:-50vw;overflow:hidden;pointer-events:none;transform-origin:50% 0;-webkit-mask:linear-gradient(#000 62%,transparent);mask:linear-gradient(#000 62%,transparent)}
-.cine i{position:absolute;inset:0;background:var(--im) 50% 0/cover;animation:zoom 1.5s var(--doux)}.cine::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#05050ab8,#05050a00 27%),linear-gradient(0deg,#05050a 16%,#05050ad6 34%,#05050a00 66%)}
+.cine i{position:absolute;inset:0;background:var(--im) 50% 0/cover}.arrive .cine i{animation:zoom 1.4s var(--doux)}.cine::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#05050ab8,#05050a00 27%),linear-gradient(0deg,#05050a 16%,#05050ad6 34%,#05050a00 66%)}
 .halteres i{background-size:auto 124%;background-position:50% 84%}.dips i{background-size:auto 126%;background-position:66% 50%}
-@keyframes zoom{from{transform:scale(1.12);opacity:.2}}
+@keyframes zoom{from{transform:scale(1.1)}}
 
 main{position:relative;max-width:560px;min-height:100%;margin:0 auto;padding:calc(var(--top) + 8px) var(--d) calc(var(--bot) + 116px) var(--g);display:flex;flex-direction:column}
 main.avance,main.recule,.fantome main{will-change:transform}
@@ -49,7 +46,7 @@ main.avance,main.recule,.fantome main{will-change:transform}
 .fantome{position:fixed;inset:0;z-index:2;overflow:hidden;pointer-events:none}
 main.avance{animation:entre .5s var(--doux)}.fantome.avance>main{animation:sous .5s var(--doux) both}
 main.recule{animation:dessous .5s var(--doux)}.fantome.recule>main{animation:file .5s var(--doux) both}
-main.fondu{animation:vient .42s var(--doux)}.fantome.fondu>main{animation:quitte .2s ease both}
+main.fondu{animation:vient .42s var(--doux)}.fantome.fondu>main{animation:quitte .13s ease both}
 @keyframes entre{from{transform:translateX(100%)}to{transform:none}}@keyframes file{from{transform:none}to{transform:translateX(100%)}}
 @keyframes sous{from{transform:none;clip-path:inset(-60px 0 -60px -60px)}to{transform:translateX(-28%);clip-path:inset(-60px 72% -60px -60px)}}@keyframes dessous{from{transform:translateX(-28%);clip-path:inset(-60px 72% -60px -60px)}to{transform:none;clip-path:inset(-60px 0 -60px -60px)}}
 @keyframes vient{from{transform:translateX(calc(var(--dir,1)*34px));opacity:0}}@keyframes quitte{to{transform:translateX(calc(var(--dir,1)*-22px));opacity:0}}
@@ -96,7 +93,8 @@ button.row{transition:background .3s}button.row:active{background:var(--fill);tr
 /* accueil : la séance du jour, posée sur son décor */
 .scene{min-height:var(--sc);display:flex;flex-direction:column;justify-content:flex-end;padding:0 4px;margin-bottom:14px}
 .voir{position:relative;width:100%;padding:8px 30px 0 0}.voir small{font-size:16px;font-weight:600;color:#dccbff}.voir small:empty{display:none}.voir h2{font-size:54px;font-weight:700;line-height:1;letter-spacing:-.05em;margin:3px 0 7px;text-wrap:balance}.voir h2.long{font-size:38px;line-height:1.04;letter-spacing:-.042em}.voir p{color:#dcd7ea}.voir .chev{position:absolute;right:4px;bottom:34px;width:11px;height:19px;color:#ffffffb8;stroke-width:2.6}
-.scene .btn{margin-top:14px}.scene .jauge{margin:12px 0 0}.voir,.scene .btn{animation:pose .7s var(--doux) both}.scene .btn{animation-delay:.06s}@keyframes pose{from{transform:translateY(18px);opacity:0}}
+.scene .btn{margin-top:14px}.scene .jauge{margin:12px 0 0}.arrive .voir,.arrive .scene .btn{animation:pose .6s var(--doux) both}.arrive .scene .btn{animation-delay:.05s}@keyframes pose{from{transform:translateY(14px);opacity:0}}
+.fantome main *,.fantome main *::before,.fantome main *::after{animation:none!important} /* l'écran qui part ne rejoue jamais son arrivée */
 /* les séances : une carte chacune */
 .cartes{display:grid;gap:6px;margin-bottom:18px}.carte{display:flex;align-items:center;gap:13px;width:100%;min-height:56px;padding:5px 13px 5px 7px;border-radius:21px;transition:transform .4s var(--vif)}.carte:active{transform:scale(.975)}.carte:nth-child(2){--an:320deg}.carte:nth-child(3){--an:140deg}.carte:nth-child(4){--an:200deg}
 .carte .img{width:43px;height:43px;border-radius:14px}.carte .tx{flex:1;font-weight:600;line-height:1.24}.carte small{display:block;font-size:14px;font-weight:400;color:var(--mut);margin-top:1px}.carte.suiv{--n1:#25124f;--n2:#100a22;box-shadow:0 8px 30px -12px #8b3dff}

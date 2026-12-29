@@ -14,7 +14,7 @@ const Gestes = x => {
   let fant = null;
   function fantome(sens) {
     fant?.remove(); const g = document.createElement('div'), m = copie($('#vue')); g.className = 'fantome ' + sens; g.inert = true; g.setAttribute('aria-hidden', 'true');
-    m.classList.remove('avance', 'recule', 'fondu'); g.append(m); const y = scrollY; document.body.append(g); g.scrollTop = y; return fant = g;
+    m.classList.remove('avance', 'recule', 'fondu', 'arrive'); g.append(m); const y = scrollY; document.body.append(g); g.scrollTop = y; return fant = g;
   }
   // Changement d'écran : l'ancien et le nouveau bougent ensemble, comme sur iOS.
   let muet = false;
@@ -83,7 +83,7 @@ const Gestes = x => {
   /* bord gauche : l'écran suit le doigt et découvre le précédent */
   function commencerRetour() {
     const moi = g, y = scrollY, retablir = x.retablir(), an = !calme.matches; g.sorte = 'retour'; const f = an ? fantome('suivi').firstElementChild : null, vue = $('#vue'), barres = ['#bas', '#onglets', '#ajout'].map($);
-    muet = true; A.retour(); muet = false; vue.classList.remove('avance', 'recule', 'fondu');
+    muet = true; A.retour(); muet = false; vue.classList.remove('avance', 'recule', 'fondu', 'arrive');
     const pose = p => { if (!an) return; f.style.transform = `translateX(${p * 100}%)`; vue.style.transform = `translateX(${-28 * (1 - p)}%)`; vue.style.clipPath = `inset(-60px ${72 * (1 - p)}% -60px -60px)`; barres.forEach(e => { e.style.opacity = p; }); };
     moi.p = 0; g.suit = () => { moi.p = borne((moi.dx - 9) / W(), 0, 1); pose(moi.p); };
     g.fin = ok => {
@@ -136,7 +136,6 @@ const Gestes = x => {
   /* ---------- le décor vit avec le défilement : il s'étire quand on tire, il s'éloigne et s'assombrit quand on descend ---------- */
   let pend = 0;
   addEventListener('scroll', () => { if (!pend) pend = requestAnimationFrame(() => { pend = 0; const c = $('#vue .cine'); if (!c) return; const y = scrollY, h = c.offsetHeight || 1; c.style.transform = y < 0 ? `translateY(${y}px) scale(${1 - y / h})` : calme.matches ? '' : `translateY(${y * .42}px)`; c.style.opacity = y > 0 ? Math.max(.25, 1 - y / h) : 1; }); }, { passive: true });
-  function eclat() { const e = $('#eclat'); if (calme.matches) return; e.classList.remove('va'); void e.offsetWidth; e.classList.add('va'); clearTimeout(eclat.h); eclat.h = setTimeout(() => e.classList.remove('va'), 1600); }
 
-  return { eclat, depart, sortie, onglet, apres, get tient() { return b.tient; } };
+  return { depart, sortie, onglet, apres, get tient() { return b.tient; } };
 };
