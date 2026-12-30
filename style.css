@@ -106,7 +106,7 @@ button.row{transition:background .3s}button.row:active{background:var(--fill);tr
 .avancee{padding:0 4px 18px;font-size:15px;color:var(--mut)}.avancee .jauge{margin-top:8px}.avancee b{color:var(--ink);font-weight:600}
 
 .btn{position:relative;display:flex;align-items:center;justify-content:center;width:100%;min-height:54px;padding:8px 20px;border-radius:99px;gap:9px;background:var(--neon);color:#fff;font-weight:600;text-align:center;box-shadow:var(--lueur),0 9px 32px -6px #8b3dffd9}.btn svg{width:22px;height:22px;flex:none}
-.btn::before{background:conic-gradient(from 315deg,#ffffffd9,#ffffff33 25%,#ffffff80 50%,#ffffff26 75%,#ffffffd9)}
+.btn::before{background:conic-gradient(from 315deg,#ffffff8c,#ffffff2e 25%,#ffffff57 50%,#ffffff24 75%,#ffffff8c)}
 .btn.vert{background:linear-gradient(180deg,#3fd069,#17983d 58%,#0c6b29);box-shadow:inset 0 1.4px 1px #ffffff9e,inset 0 -9px 18px #5cf08a66,0 9px 32px -6px #17983dd9}
 .btn.doux{background:var(--verre);color:var(--ink);-webkit-backdrop-filter:var(--flou);backdrop-filter:var(--flou);box-shadow:0 8px 26px #0006,inset 0 1px 12px #c86bff1f}
 .btn.nu{background:none;box-shadow:none;color:var(--txt);min-height:44px}.btn.nu::before{display:none}.btn.rouge{color:var(--red)}
@@ -233,7 +233,9 @@ textarea{display:block;width:100%;height:150px;border:0;border-radius:22px;paddi
 @media(prefers-reduced-transparency:reduce){:root{--verre:#15111f;--verre2:#15111f}}
 @media(prefers-contrast:more){.grp,.verre,.btn.doux{box-shadow:0 0 0 1px var(--ink)}:root{--mut:var(--ink)}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-/* la lumière qui glisse sur les lignes (lumiere.js) */
-#lueurs{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden;contain:strict}#lueurs i{position:absolute;left:0;top:0;border-radius:50%;will-change:transform,opacity}
-#lueurs .fil{background:radial-gradient(closest-side,#fff,rgb(from var(--lu,#e4c6ff) r g b/.75) 45%,transparent)}#lueurs .halo{background:radial-gradient(closest-side,rgb(from var(--lu,#c58bff) r g b/.55),rgb(from var(--lu,#c58bff) r g b/.16) 48%,transparent)}
-[data-e=repos] #lueurs{--lu:#ffc27a}[data-e=fini] #lueurs{--lu:#8affb0}
+/* le reflet : la lumière qui glisse sur les lignes et autour du bouton (lumiere.js) */
+#lueurs{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden}#lueurs i{position:absolute;left:0;top:0;border-radius:50%;opacity:0;will-change:transform,opacity}
+#lueurs .fil{background:radial-gradient(closest-side,#fff,rgb(from var(--lu) r g b/.75) 45%,transparent)}#lueurs .halo{background:radial-gradient(closest-side,rgb(from var(--lu) r g b/.55),rgb(from var(--lu) r g b/.16) 48%,transparent)}
+.passe{--lu:#dcb4ff}.passe.bleu{--lu:#b4c8ff}[data-e=repos] .passe{--lu:#ffc27a}[data-e=fini] .passe{--lu:#8affb0}.passe.milieu{opacity:0;transition:opacity .4s}.large .passe.milieu{opacity:1}
+.tour{position:absolute;inset:0;border-radius:inherit;padding:1.6px;overflow:hidden;pointer-events:none;-webkit-mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+.tour i{position:absolute;left:0;top:0;width:136px;height:136px;margin:-68px 0 0 -68px;border-radius:50%;background:radial-gradient(closest-side,#fffffff2,#ffffff9e 30%,#f3e2ff3d 62%,transparent);will-change:transform}

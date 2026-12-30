@@ -136,7 +136,7 @@ function rafraichir() {
   if (V.sid && !seance(V.sid)) V = { nom: 'accueil' };
   if (V.nom === 'exo' && !seance(V.sid).exos.some(e => e.id === V.id)) V = { nom: 'seance', sid: V.sid };
   const m = $('#vue'); m.classList.toggle('exo', V.nom === 'exo'); hBas = ''; m.innerHTML = VUES[V.nom](); $('#bas').innerHTML = hBas;
-  $('#ajout').hidden = V.nom !== 'nutrition'; NV.apres(); G.apres();
+  $('#ajout').hidden = V.nom !== 'nutrition'; NV.apres(); G.apres(); Lumiere.bouton();
   const t = V.nom === 'accueil' || V.nom === 'nutrition', o = $('#onglets'), vus = o.hidden; o.hidden = !t; o.dataset.v = V.nom; ambiance();
   if (t && !o.firstChild) { // une rangée à toucher, et sa copie agrandie et colorée qui n'apparaît que sous la bulle de verre
     const l = [['accueil', 'halt', 'Séances'], ['nutrition', 'pomme', 'Nutrition']];
@@ -543,5 +543,5 @@ const G = Gestes({ $, A, fermer, allerOnglet: i => A.onglet({ dataset: { v: i ? 
 majProgramme();
 const d0 = D.draft;
 if (d0 && d0.exo && Date.now() - d0.vu < 3 * HEURE && seance(d0.sid)?.exos.some(e => e.id === d0.exo)) V = { nom: 'exo', sid: d0.sid, id: d0.exo };
-arrive($('#vue')); rafraichir(); battre(); setInterval(battre, 250); brancher();
+arrive($('#vue')); rafraichir(); battre(); setInterval(battre, 250); brancher(); Lumiere.demarrer();
 }
