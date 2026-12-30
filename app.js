@@ -13,6 +13,7 @@ const I = {
   chev: '<svg viewBox="0 0 9 15" class="chev" aria-hidden="true"><path d="m1.5 1.5 6 6-6 6"/></svg>', ok: svg('m5 12.8 4.6 4.7L19 7'), fait: svg('m5 12.8 4.6 4.7L19 7', 24, 'fait'),
   moins: svg('M5 12h14'), plus: svg('M5 12h14|M12 5v14'), halt: svg('M2.5 10.5v3|M5.5 7.5v9|M18.5 7.5v9|M21.5 10.5v3|M5.5 12h13'),
   etoile: svg('m12 3.6 2.600 5.300 5.800.850-4.200 4.100 1 5.800-5.200-2.750-5.200 2.750 1-5.800-4.200-4.100 5.800-.850Z'),
+  bilan: svg('M5 20v-6|M12 20V4|M19 20v-10'),
   poignee: svg('M4 8h16|M4 12h16|M4 16h16'), joue: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.500v11l8.500-5.500z" fill="currentColor"/></svg>',
   pomme: svg('M12 7.6c-1.3-1-2.7-1.3-4-1C5.7 7.2 4.5 9.4 4.5 12.2c0 4 2.600 8.300 5 8.300 1 0 1.500-.5 2.500-.5s1.500.5 2.500.5c2.400 0 5-4.300 5-8.300 0-2.800-1.200-5-3.500-5.600-1.300-.3-2.700 0-4 1Z|M12 7.600c0-2.300 1-4 3-4.900')
 };
@@ -40,19 +41,8 @@ const prog = () => D.prog || PROGRAMME;
 const seances = () => prog().seances;
 const seance = id => seances().find(s => s.id === id);
 let refs = null, envoi = null, minuterie = null;
-// Tout ce qui a été noté avant cette heure était des essais : on l'enlève, et on repart de la première séance du programme.
+// Les essais d'avant cette date ne reviennent pas par une vieille sauvegarde. Rien n'est jamais effacé de ce qui est déjà sur le téléphone.
 const ESSAIS = Date.parse('2026-12-28T04:00:00Z');
-function oterEssais() {
-  const vrais = D.hist.filter(l => Date.parse(l.date) >= ESSAIS), faux = D.hist.filter(l => !vrais.includes(l));
-  if (D.draft && !(D.draft.debut >= ESSAIS)) D.draft = null;
-  if (D.prog) {
-    D.prog.debut = PROGRAMME.debut;
-    // Le cran de charge appris pendant un essai ne vaut rien non plus.
-    const vus = new Set(faux.flatMap(l => l.exos.map(e => e.id))), base = new Map(PROGRAMME.seances.flatMap(s => s.exos).map(e => [e.id, e.pas]));
-    for (const e of D.prog.seances.flatMap(s => s.exos)) if (vus.has(e.id) && base.get(e.id)) e.pas = base.get(e.id);
-  }
-  D.hist = vrais; D.aEnvoyer = D.aEnvoyer.filter(id => vrais.some(l => l.id === id)); garder();
-}
 // Version 2 du programme (29/12/2026). La première séance 1 avait été notée avec l'ancien : « Lombaires » y tenait la place des élévations latérales, à 6 kg.
 function majProgramme() {
   if ((D.vProg || 1) < 2) for (const l of D.hist) {
@@ -62,7 +52,6 @@ function majProgramme() {
   const p = C.majProgramme(D.prog, PROGRAMME); if (p !== D.prog) { D.prog = p; D.sales.prog = Date.now(); if (!entame(D.draft)) D.draft = null; }
   D.vProg = PROGRAMME.v; garder();
 }
-oterEssais();
 
 function sauver(quoi) { if (quoi) D.sales[quoi] = Date.now(); garder(); clearTimeout(minuterie); minuterie = setTimeout(envoyer, 800); }
 const limite = p => Promise.race([p, new Promise((_, non) => setTimeout(() => non(new Error('délai')), 15000))]);
@@ -160,6 +149,7 @@ function rafraichir() {
 function ambiance() {
   const ex = V.nom === 'exo' && exoCourant(), e = V.nom === 'bilan' || (ex && fini(ex)) ? 'fini' : ex && D.draft.repos?.fin > Date.now() ? 'repos' : '';
   if (e) document.body.dataset.e = e; else delete document.body.dataset.e;
+  document.body.classList.toggle('large', ['exo', 'liste', 'jours', 'jour', 'log'].includes(V.nom));
 }
 const aLaUne = () => entame(D.draft) && seance(D.draft.sid) || prochaine();
 // Le décor 3D d'une séance : choisi par ce qu'on y travaille, sinon par son rang.
@@ -180,7 +170,7 @@ const VUES = {
     const lundi = jour(Date.now()); lundi.setDate(lundi.getDate() - (lundi.getDay() + 6) % 7);
     const jours = Array.from({ length: 7 }, (_, i) => { const j = new Date(lundi); j.setDate(j.getDate() + i); return j; }), auj = +jour(Date.now());
     const faites = new Set(D.hist.map(l => +jour(l.date))), sem = jours.filter(j => faites.has(+j)).length, l0 = seances();
-    return cine(n.id, 'calc(var(--top) + var(--sc) + 230px)') + `<div class="tete"><h1>Aujourd’hui</h1><button class="ico verre" data-a="histo" aria-label="Historique">${I.histo}</button></div>
+    return cine(n.id, 'calc(var(--top) + var(--sc) + 230px)') + `<div class="tete"><h1>Aujourd’hui</h1><button class="pilule verre" data-a="histo">${I.bilan}Bilan</button></div>
       <section class="scene"><button class="voir" data-a="seance" data-s="${n.id}"><small>${esc(sousTitre(n))}</small><h2${long(titre(n))}>${esc(titre(n))}</h2><p>${act ? n.exos.filter(fini).length + ' sur ' + n.exos.length + ' faits' : compte(n) + ', environ ' + environ(n)}</p>${I.chev}</button>${act ? jauge(n.exos.map(fini)) : ''}
       <button class="btn" data-a="${act ? 'reprendre' : 'commencer'}" data-s="${n.id}">${I.joue}${act ? 'Reprendre' : 'Commencer'}</button></section>
       <div class="grp sem neon" role="img" aria-label="${sem} ${sem > 1 ? 'jours' : 'jour'} d’entraînement cette semaine">${jours.map((j, i) => `<div>${'LMMJVSD'[i]}${faites.has(+j) ? coche() : `<span class="etat ${+j === auj ? 'auj' : 'non'}">${j.getDate()}</span>`}</div>`).join('')}</div>
@@ -210,8 +200,16 @@ const VUES = {
     const liste = (t, r) => r.length ? `<h2 class="lab">${t}</h2><div class="grp">${r.map(([a, b, e]) => `<div class="row">${img(e)}<span class="tx">${esc(a)}</span><span class="val v">${b}</span></div>`).join('')}</div>` : '';
     return cine(l.sid, 'calc(var(--top) + var(--sc) + 230px)') + `<div class="bilan">${coche('pop')}<h1>Séance terminée</h1><p>${[n ? n + (n > 1 ? ' séries' : ' série') : '', l.min ? l.min + ' min' : ''].filter(Boolean).join(' en ')}</p></div>` + liste('Mieux que la dernière fois', mieux) + liste('Bientôt plus lourd', suite.filter(x => x[1] === 'Encore une')) + liste('La prochaine fois', suite.filter(x => x[1] !== 'Encore une')) + bas('<button class="btn" data-a="accueil">OK</button>');
   },
+  // Le bilan : toutes les séances, année par année.
   histo() {
-    return nav('') + '<div class="titre"><h1>Historique</h1></div>' + (D.hist.length ? `<div class="grp">${D.hist.slice(0, 200).map(l => `<button class="row" data-a="log" data-i="${esc(l.id)}">${img(l.exos[0] || {})}<span class="tx">${esc(titreLog(l))}<small>${Maj(date(l.date, { weekday: 'long', day: 'numeric', month: 'long' }))}</small></span>${l.min ? `<span class="val">${l.min} min</span>` : ''}${I.chev}</button>`).join('')}</div>` : `<div class="vide"><span>${I.histo}</span><h2>Rien pour l’instant</h2><p>Ta première séance terminée apparaîtra ici.</p></div>`) + '<div class="grp"><button class="row act bleu" data-a="sauvegarde">Sauvegarde</button></div>';
+    const an = V.an ||= new Date().getFullYear(), ans = C.annees(D.hist, Date.now()), b = C.bilanAn(D.hist, an), auj = new Date(), h = Math.floor(b.min / 60), temps = h ? h + ' h' + (b.min % 60 ? ' ' + String(b.min % 60).padStart(2, '0') : '') : b.min + ' min';
+    const avant = Math.ceil((new Date(an, 0, 1) - auj) / 864e5), noms = Array.from({ length: 12 }, (_, m) => Maj(new Date(2026, m, 1).toLocaleDateString('fr-FR', { month: 'long' })));
+    return nav('') + `<div class="titre"><h1>Bilan</h1></div>${ans.length > 1 ? `<div class="seg gl" style="--n:${ans.length}" data-s="${ans.indexOf(an)}"><i></i>${ans.map(a => `<button data-a="an" data-an="${a}" aria-pressed="${a === an}">${a}</button>`).join('')}</div>` : ''}
+      <section class="grp total"><b>${b.n}</b><h2>${b.n > 1 ? 'séances' : 'séance'} en ${an}</h2><p>${b.n ? temps + ' d’entraînement, ' + b.series + (b.series > 1 ? ' séries' : ' série') : avant > 0 ? `L’année commence ${avant === 1 ? 'demain' : 'dans ' + avant + ' jours'}.` : 'Ta première séance terminée apparaîtra ici.'}</p>
+      ${b.n ? `<div class="quatre">${seances().map(s => `<div class="${b.par[s.id] ? '' : 'zero'}">${img(s.exos[0] || {})}<b>${b.par[s.id] || 0}</b><small>${esc(s.nom)}</small></div>`).join('')}</div>` : ''}</section>
+      <div class="grp an">${noms.map((n, m) => mois(an, m, n, b, auj)).join('')}</div>
+      ${b.mois.map(({ m, l }) => `<h2 class="lab" id="mois-${m}">${noms[m]}<span>${l.length} ${l.length > 1 ? 'séances' : 'séance'}</span></h2><div class="grp">${l.map(x => `<button class="row" data-a="log" data-i="${esc(x.id)}">${img(x.exos[0] || {})}<span class="tx">${esc(titreLog(x))}<small>${Maj(date(x.date, { weekday: 'long', day: 'numeric' }))}</small></span>${x.min ? `<span class="val">${x.min} min</span>` : ''}${I.chev}</button>`).join('')}</div>`).join('')}
+      <div class="grp"><button class="row" data-a="sauvegarde"><span class="tx">Sauvegarde<small>${D.sauve ? 'La dernière date du ' + date(D.sauve, { day: 'numeric', month: 'long' }) : 'Aucune pour l’instant : tes données sont seulement sur ce téléphone'}</small></span>${I.chev}</button></div>`;
   },
   log() {
     const l = D.hist.find(x => x.id === V.id); if (!l) return VUES.histo();
@@ -220,6 +218,16 @@ const VUES = {
       <div class="grp"><button class="row act bleu" data-a="log-exo">Ajouter un exercice</button><button class="row act rouge" data-a="suppr-log">Supprimer cette séance</button></div>`;
   }
 };
+// Un petit mois : un point par jour, allumé les jours d'entraînement. Toucher le mois descend à ses séances.
+function mois(an, m, nom, b, auj) {
+  const p = (new Date(an, m, 1).getDay() + 6) % 7, n = new Date(an, m + 1, 0).getDate(), k0 = C.cleJour(auj), a = b.mois.find(x => x.m === m); let on = '', off = '', ici = '';
+  for (let j = 1; j <= n; j++) {
+    const k = p + j - 1, x = 6 + k % 7 * 12, y = 6 + Math.floor(k / 7) * 12, c = C.cleJour(new Date(an, m, j));
+    if (b.jours[c]) on += `<circle cx="${x}" cy="${y}" r="7.400" class="halo"/><circle cx="${x}" cy="${y}" r="4.600"/>`; else off += `M${x - 2.6} ${y}a2.600 2.600 0 1 0 5.200 0a2.600 2.600 0 1 0-5.200 0`;
+    if (c === k0) ici = `<circle cx="${x}" cy="${y}" r="6.600" class="auj"/>`;
+  }
+  return `<button data-a="mois" data-m="${m}"${a ? '' : ' disabled'} aria-label="${nom}, ${a ? a.l.length + (a.l.length > 1 ? ' séances' : ' séance') : 'aucune séance'}"><b>${nom}</b><svg viewBox="-3 -3 90 78" aria-hidden="true"><path d="${off}"/>${on}${ici}</svg></button>`;
+}
 function detail(sets) {
   const memes = sets.every(s => s.kg === sets[0].kg);
   return memes ? (sets[0].kg ? fmt(sets[0].kg) + ' kg × ' : '') + sets.map(s => s.reps).join(', ') + (sets[0].kg ? '' : ' reps') : sets.map(s => fmt(s.kg) + ' × ' + s.reps).join(', ');
@@ -389,11 +397,13 @@ const A = {
   onglet: b => { if (V.nom !== b.dataset.v) aller({ nom: b.dataset.v }, 'fondu', b.dataset.v === 'nutrition' ? 1 : -1); },
   accueil: () => aller({ nom: 'accueil' }, 'recule'),
   histo: () => aller({ nom: 'histo' }, 'avance'),
-  log: b => aller({ nom: 'log', id: b.dataset.i }, 'avance'),
+  an: b => { V.an = +b.dataset.an; rafraichir(); },
+  mois: b => { const e = $('#mois-' + b.dataset.m); if (e) scrollTo({ top: e.getBoundingClientRect().top + scrollY - 120, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); },
+  log: b => aller({ nom: 'log', id: b.dataset.i, de: { an: V.an, y: scrollY } }, 'avance'),
   seance: b => aller({ nom: 'seance', sid: b.dataset.s }, 'avance'),
   retour() {
     if (V.nom === 'exo') { if (D.draft) { D.draft.exo = null; sauver('draft'); } aller({ nom: 'seance', sid: V.sid }, 'recule'); }
-    else if (V.nom === 'log') aller({ nom: 'histo' }, 'recule'); else if (V.nom === 'jour') aller({ nom: 'jours' }, 'recule'); else if (NUT.includes(V.nom)) aller({ nom: 'nutrition' }, 'recule'); else aller({ nom: 'accueil' }, 'recule');
+    else if (V.nom === 'log') { const { an, y = 0 } = V.de || {}; aller({ nom: 'histo', an }, 'recule'); scrollTo(0, y); } else if (V.nom === 'jour') aller({ nom: 'jours' }, 'recule'); else if (NUT.includes(V.nom)) aller({ nom: 'nutrition' }, 'recule'); else aller({ nom: 'accueil' }, 'recule');
   },
   commencer: b => { const s = seance(b.dataset.s); if (s.exos.length) ouvrir(s.id, s.exos[0].id); else aller({ nom: 'seance', sid: s.id, modif: true }, 'avance'); },
   reprendre() { const s = seance(D.draft.sid), e = s.exos.find(x => faits(x.id).length && !fini(x)) || s.exos.find(x => !fini(x) && !D.draft.passe[x.id]); e ? ouvrir(s.id, e.id) : aller({ nom: 'seance', sid: s.id }, 'avance'); },
@@ -485,11 +495,11 @@ const A = {
     $('#f-fich').addEventListener('change', async e => { const f = e.target.files[0]; if (f) { $('#f-rest').value = await f.text(); surOK?.(); } });
     surOK = () => {
       const t = $('#f-rest').value.trim(), r = C.lireSauvegarde(t); if (!r) return void ($('#err').textContent = 'Ce n’est pas une sauvegarde de Série, ou elle est incomplète.');
-      const neuves = r.hist.filter(l => !D.hist.some(x => x.id === l.id)), n = Nutri.lire(JSON.parse(t).nut);
+      const neuves = r.hist.filter(l => !(Date.parse(l.date) < ESSAIS) && !D.hist.some(x => x.id === l.id)), n = Nutri.lire(JSON.parse(t).nut);
       D.hist = [...D.hist, ...neuves].sort((a, b) => a.date < b.date ? 1 : -1); D.aEnvoyer.push(...neuves.map(l => l.id));
       if (r.prog) { if (r.prog.v < 2) D.vProg = 1; D.prog = r.prog; if (!entame(D.draft)) D.draft = null; D.sales.prog = Date.now(); }
       if (n) { const { jours, ...f } = Nutri.fusion({ ...D.nut, jours: D.jours }, n); D.nut = f; D.jours = jours; }
-      oterEssais(); majProgramme(); sauver(); fermer(); rafraichir(); avis('Sauvegarde restaurée.');
+      majProgramme(); sauver(); fermer(); rafraichir(); avis('Sauvegarde restaurée.');
     };
   },
   annuler() { const f = avisAnnuler; avisAnnuler = null; $('#avis').hidden = true; f?.(); },

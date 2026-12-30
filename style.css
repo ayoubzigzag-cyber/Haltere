@@ -31,7 +31,9 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:ro
 #fond,#fond i{position:fixed;inset:0;z-index:-1;pointer-events:none}
 #fond i{isolation:isolate;opacity:0;transition:opacity .9s ease;background:radial-gradient(100% 46% at 6% -6%,rgb(from var(--a) r g b/.42),transparent 72%),radial-gradient(100% 34% at 92% 108%,rgb(from var(--b) r g b/.30),transparent 74%),var(--bg)}
 #fond i{--a:#6a2be0;--b:#4a63ff;--l:url(decor/violet.webp)}#fond .r{--a:#d86400;--b:#ff5a3c;--l:url(decor/orange.webp)}#fond .v{--a:#0f9a40;--b:#10b5a0;--l:url(decor/vert.webp)}
-#fond i::before,#fond i::after{content:"";mix-blend-mode:screen;position:absolute;left:0;right:0;aspect-ratio:393/240;background:var(--l) 0 0/100% 200% no-repeat}#fond i::before{top:0}#fond i::after{bottom:0;background-position:0 100%}
+#fond i::before,#fond i::after,#fond b{content:"";mix-blend-mode:screen;position:absolute;left:0;right:0;aspect-ratio:393/240;background:var(--l) 0 0/100% auto no-repeat}#fond i::before{top:0}#fond i::after{bottom:0;background-position:0 100%}
+/* le milieu ne s'allume que sur les écrans qui ont de la place : pendant l'exercice, surtout */
+#fond b{aspect-ratio:393/460;top:61%;transform:translateY(-50%);background-position:0 50%;opacity:0;transition:opacity .7s ease}.large #fond b{opacity:1}
 body:not([data-e]) #fond .c,[data-e=repos] #fond .r,[data-e=fini] #fond .v{opacity:1}
 
 /* le décor de la séance : plein écran en largeur, il s'étire quand on tire vers le bas et s'éloigne quand on descend */
@@ -111,6 +113,13 @@ button.row{transition:background .3s}button.row:active{background:var(--fill);tr
 .conseil .btn.doux{background:var(--fill);-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none}
 .bas{position:fixed;z-index:4;bottom:0;left:0;right:0;padding:0 var(--d) calc(var(--bot) + 14px) var(--g);pointer-events:none}
 .bas>div{max-width:528px;margin:0 auto;display:flex;gap:10px;pointer-events:auto}.bas .court{width:auto;flex:none;padding-inline:22px}
+
+.pilule{display:flex;align-items:center;gap:7px;height:44px;padding:0 17px 0 13px;border-radius:99px;font-weight:600;transition:transform .5s var(--vif)}.pilule:active{transform:scale(1.06)}.pilule svg{width:20px;height:20px;stroke-width:2.8}
+/* bilan de l'année */
+.total{text-align:center;padding:16px 12px 14px}.total>b{display:block;font:700 92px/1 var(--rond);letter-spacing:-.04em;background:linear-gradient(180deg,#fff 20%,#c86bff);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 6px 26px #8b3dff)}.total h2{font-size:22px;letter-spacing:-.03em}.total p{color:var(--mut);margin-top:3px}
+.quatre{display:flex;justify-content:space-around;margin-top:16px;padding-top:15px;border-top:.5px solid var(--line)}.quatre div{display:grid;justify-items:center;gap:2px}.quatre .img{margin-bottom:4px}.quatre b{font:700 22px/1.1 var(--rond)}.quatre small{font-size:13px;color:var(--mut)}.quatre .zero{opacity:.45}
+.an{display:grid;grid-template-columns:repeat(4,1fr);gap:12px 13px;padding:14px 14px 9px}.an button b{display:block;font-size:13px;font-weight:600;letter-spacing:-.02em;margin-bottom:4px}.an button:disabled{cursor:default}.an button:disabled b{color:var(--pale)}.an svg{width:100%;stroke:none;fill:#ffffff24}.an circle{fill:url(#gn)}.an .halo{fill:#a24dff;opacity:.34}.an .auj{fill:none;stroke:#fff;stroke-width:1.5}
+.lab span{margin-left:auto;font-size:15px;font-weight:500;letter-spacing:-.01em;color:var(--mut)}
 
 /* onglets : la lentille glisse d'un onglet à l'autre */
 #onglets{position:fixed;z-index:4;left:50%;margin-left:-120px;width:240px;bottom:calc(var(--bot) + 14px);display:flex;padding:5px;border-radius:99px}
@@ -224,3 +233,7 @@ textarea{display:block;width:100%;height:150px;border:0;border-radius:22px;paddi
 @media(prefers-reduced-transparency:reduce){:root{--verre:#15111f;--verre2:#15111f}}
 @media(prefers-contrast:more){.grp,.verre,.btn.doux{box-shadow:0 0 0 1px var(--ink)}:root{--mut:var(--ink)}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+/* la lumière qui glisse sur les lignes (lumiere.js) */
+#lueurs{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden;contain:strict}#lueurs i{position:absolute;left:0;top:0;border-radius:50%;will-change:transform,opacity}
+#lueurs .fil{background:radial-gradient(closest-side,#fff,rgb(from var(--lu,#e4c6ff) r g b/.75) 45%,transparent)}#lueurs .halo{background:radial-gradient(closest-side,rgb(from var(--lu,#c58bff) r g b/.55),rgb(from var(--lu,#c58bff) r g b/.16) 48%,transparent)}
+[data-e=repos] #lueurs{--lu:#ffc27a}[data-e=fini] #lueurs{--lu:#8affb0}

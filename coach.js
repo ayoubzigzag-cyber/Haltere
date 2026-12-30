@@ -101,6 +101,23 @@ const Coach = (() => {
     const d = Math.round((maxKg(p) - maxKg(avant)) * 100) / 100;
     return d > 0 && d <= Math.max(5, maxKg(avant) * .1) ? d : ex.pas;
   }
+  // Le bilan d'une année : une simple lecture de l'historique, qui n'est jamais modifié ni recopié.
+  const cleJour = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  function bilanAn(hist, an) {
+    const l = hist.map(x => ({ x, d: new Date(x.date) })).filter(o => o.d.getFullYear() === an).sort((a, b) => b.d - a.d), jours = {}, par = {}, mois = [];
+    let min = 0, series = 0;
+    for (const { x, d } of l) {
+      min += x.min || 0; series += x.exos.reduce((a, e) => a + (e.sets?.length || 0), 0); const k = cleJour(d); jours[k] = (jours[k] || 0) + 1; par[x.sid] = (par[x.sid] || 0) + 1;
+      if (mois.at(-1)?.m !== d.getMonth()) mois.push({ m: d.getMonth(), l: [] }); mois.at(-1).l.push(x);
+    }
+    return { n: l.length, min, series, jours, par, mois };
+  }
+  // Les années à proposer : de la première séance à aujourd'hui, et dès décembre celle qui arrive.
+  function annees(hist, t) {
+    const d = new Date(t), y = d.getFullYear(), fin = d.getMonth() === 11 ? y + 1 : y, deb = hist.reduce((a, x) => Math.min(a, new Date(x.date).getFullYear() || a), y);
+    return Array.from({ length: Math.max(1, fin - deb + 1) }, (_, i) => deb + i);
+  }
+
   // Nouveau programme sur un téléphone qui a déjà le sien : exercices, ordre et objectifs viennent du nouveau, les réglages personnels restent.
   function majProgramme(ancien, neuf) {
     if (!ancien || (ancien.v || 1) >= neuf.v) return ancien;
@@ -138,6 +155,6 @@ const Coach = (() => {
     return { hist, prog: seances.length ? { v: nb(p.v, 1000) ? p.v : 1, repos: nb(p.repos, 900) && p.repos >= 10 ? p.repos : 90, son: p.son !== false, debut: id(p.debut) ? p.debut : seances[0].id, seances } : null };
   }
 
-  return { majProgramme, lireSauvegarde, fmt, enTout, maxKg, total, suite, seuil, duree, plan, conseil, presque, remarque, mieux, apprendrePas };
+  return { bilanAn, annees, cleJour, majProgramme, lireSauvegarde, fmt, enTout, maxKg, total, suite, seuil, duree, plan, conseil, presque, remarque, mieux, apprendrePas };
 })();
 if (typeof module !== 'undefined') module.exports = Coach;
