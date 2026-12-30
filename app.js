@@ -380,10 +380,12 @@ function modifier(sid, id) {
 
 /* ---------- son, veille ---------- */
 let audio = null, verrou = null;
-function reveiller() { try { audio ||= new (window.AudioContext || window.webkitAudioContext)(); if (navigator.audioSession) navigator.audioSession.type = 'transient'; if (audio.state !== 'running') audio.resume(); } catch (e) {} }
+// Sa musique passe avant tout : sur iPhone, ouvrir le moindre son met Spotify en pause. Donc aucun son n'est préparé tant que le bip n'est pas demandé (D.bip, éteint d'office),
+// et le bip se déclare « ambient » AVANT d'ouvrir le son, pour se mêler à la musique au lieu de la couper.
+function reveiller() { if (D.bip !== true) return; try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; audio ||= new (window.AudioContext || window.webkitAudioContext)(); if (audio.state !== 'running') audio.resume(); } catch (e) {} }
 function sonner() {
   try { navigator.vibrate?.([150, 80, 150]); } catch (e) {}
-  if (!audio || prog().son === false) return;
+  if (!audio || D.bip !== true) return;
   try { const t = audio.currentTime; [[0, 880], [.16, 1174.7]].forEach(([q, hz]) => { const o = audio.createOscillator(), g = audio.createGain(); o.frequency.value = hz; g.gain.setValueAtTime(1e-4, t + q); g.gain.exponentialRampToValueAtTime(.35, t + q + .02); g.gain.exponentialRampToValueAtTime(1e-4, t + q + .5); o.connect(g).connect(audio.destination); o.start(t + q); o.stop(t + q + .55); }); } catch (e) {}
 }
 async function veille() {
@@ -442,9 +444,9 @@ const A = {
       ['Passer cet exercice', () => { D.draft.passe[ex.id] = true; D.draft.repos = null; toucher(); const n = suivant(s, ex.id); n ? ouvrir(s.id, n.id) : A.retour(); }]]);
   },
   'menu-seance'() {
-    const s = seance(V.sid), son = prog().son !== false;
+    const s = seance(V.sid), son = D.bip === true;
     choix('', [['Modifier les exercices', () => { V.modif = true; rafraichir(); }], ['Renommer', () => { feuille(`<div class="ft"><button data-a="fermer">Annuler</button><b>Renommer</b><button data-a="enreg">OK</button></div><p class="err" id="err"></p><div class="grp">${champ('f-nom', 'Nom', s.nom)}${champ('f-zone', 'Muscles', s.zone)}</div>`); surOK = () => { const n = $('#f-nom').value.trim(); if (!n) { $('#err').textContent = 'Donne un nom à la séance.'; return; } const P = copie(prog()); Object.assign(P.seances.find(x => x.id === s.id), { nom: n, zone: $('#f-zone').value.trim() }); D.prog = P; sauver('prog'); fermer(); rafraichir(); }; }],
-      [son ? 'Couper le son de fin de repos' : 'Activer le son de fin de repos', () => { const P = copie(prog()); P.son = !son; D.prog = P; sauver('prog'); }],
+      [son ? 'Couper le son de fin de repos' : 'Activer le son de fin de repos', () => { D.bip = !son; garder(); if (son) { audio?.close(); audio = null; } else reveiller(); avis(son ? 'Bip coupé.' : 'Bip activé. S’il coupe ta musique, coupe-le ici.'); }],
       ...(enCours(s.id) ? [['Abandonner la séance en cours', () => choix('Les séries validées aujourd’hui seront perdues.', [['Abandonner', () => { D.draft = null; sauver('draft'); rafraichir(); }, 1]]), 1]] : [])]);
   },
   repere() {
