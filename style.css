@@ -28,17 +28,19 @@ button{border:0;background:none;padding:0;text-align:inherit;cursor:pointer;touc
 svg{display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 
 /* fond : deux lueurs et des traînées de lumière déjà dessinées ; violet, orange pendant le repos, vert quand c'est fini */
-#fond,#fond i{position:fixed;inset:0;z-index:-1;pointer-events:none}
-#fond i{isolation:isolate;opacity:0;transition:opacity .9s ease;background:radial-gradient(100% 46% at 6% -6%,rgb(from var(--a) r g b/.42),transparent 72%),radial-gradient(100% 34% at 92% 108%,rgb(from var(--b) r g b/.30),transparent 74%),var(--bg)}
+/* Quand on tire l'écran au-delà du haut ou du bas, l'iPhone déplace toute la page : le fond continue donc au-dessus (34vh) et au-dessous (16vh), sinon une bande vide apparaît. */
+#fond,#fond i{position:fixed;inset:0;z-index:-1;pointer-events:none}#fond i{inset:-34vh 0 -16vh}
+#fond i{isolation:isolate;opacity:0;transition:opacity .9s ease;background:radial-gradient(100% 46vh at 6% 28vh,rgb(from var(--a) r g b/.42),transparent 72%),radial-gradient(100% 34vh at 92% calc(100% - 8vh),rgb(from var(--b) r g b/.30),transparent 74%),var(--bg)}
 #fond i{--a:#6a2be0;--b:#4a63ff;--l:url(decor/violet.webp)}#fond .r{--a:#d86400;--b:#ff5a3c;--l:url(decor/orange.webp)}#fond .v{--a:#0f9a40;--b:#10b5a0;--l:url(decor/vert.webp)}
-#fond i::before,#fond i::after,#fond b{content:"";mix-blend-mode:screen;position:absolute;left:0;right:0;aspect-ratio:393/240;background:var(--l) 0 0/100% auto no-repeat}#fond i::before{top:0}#fond i::after{bottom:0;background-position:0 100%}
+#fond i::before,#fond i::after,#fond b{content:"";mix-blend-mode:screen;position:absolute;left:0;right:0;aspect-ratio:393/240;background:var(--l) 0 0/100% auto no-repeat}#fond i::before{top:34vh}#fond i::after{bottom:16vh;background-position:0 100%}
 /* le milieu ne s'allume que sur les écrans qui ont de la place : pendant l'exercice, surtout */
-#fond b{aspect-ratio:393/460;top:61%;transform:translateY(-50%);background-position:0 50%;opacity:0;transition:opacity .7s ease}.large #fond b{opacity:1}
+#fond b{aspect-ratio:393/460;top:95vh;transform:translateY(-50%);background-position:0 50%;opacity:0;transition:opacity .7s ease}.large #fond b{opacity:1}
 body:not([data-e]) #fond .c,[data-e=repos] #fond .r,[data-e=fini] #fond .v{opacity:1}
 
-/* le décor de la séance : plein écran en largeur, il s'étire quand on tire vers le bas et s'éloigne quand on descend */
-.cine{position:absolute;z-index:-1;top:0;left:50%;width:100vw;height:var(--h);margin-left:-50vw;overflow:hidden;pointer-events:none;transform-origin:50% 0;-webkit-mask:linear-gradient(#000 62%,transparent);mask:linear-gradient(#000 62%,transparent)}
-.cine i{position:absolute;inset:0;background:var(--im) 50% 0/cover}.arrive .cine i{animation:zoom 1.4s var(--doux)}.cine::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#05050ab8,#05050a00 27%),linear-gradient(0deg,#05050a 16%,#05050ad6 34%,#05050a00 66%)}
+/* le décor de la séance : plein écran en largeur, accroché au contenu. Jamais déplacé par du code pendant le défilement : l'iPhone ne prévient que 12 à 20 fois par seconde, l'image tremblait (filmé le 01/01/2027).
+   Il se prolonge au-dessus de l'écran par son reflet, qui s'assombrit : c'est ce qu'on découvre en tirant vers le bas. will-change lui donne sa propre couche, sans quoi rien n'est peint au-dessus de la page. */
+.cine{position:absolute;z-index:-1;top:calc(-1*var(--h));left:50%;width:100vw;height:calc(2*var(--h));margin-left:-50vw;overflow:hidden;pointer-events:none;will-change:transform;-webkit-mask:linear-gradient(#000 81%,transparent);mask:linear-gradient(#000 81%,transparent)}
+.cine i{position:absolute;inset:50% 0 0;background:var(--im) 50% 0/cover}.cine .haut{inset:0 0 50%;transform:scaleY(-1)}.cine .haut::after{content:"";position:absolute;inset:0;background:linear-gradient(#05050ab8,#05050a 72%)}.arrive .cine i:not(.haut){animation:zoom 1.4s var(--doux)}.cine::after{content:"";position:absolute;inset:50% 0 0;background:linear-gradient(180deg,#05050ab8,#05050a00 27%),linear-gradient(0deg,#05050a 16%,#05050ad6 34%,#05050a00 66%)}
 .halteres i{background-size:auto 124%;background-position:50% 84%}.dips i{background-size:auto 126%;background-position:66% 50%}
 @keyframes zoom{from{transform:scale(1.1)}}
 

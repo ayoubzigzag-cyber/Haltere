@@ -23,20 +23,48 @@ const CLE = 'serie.v1';
 let D = { prog: null, hist: [], draft: null, sales: {}, aEnvoyer: [], aEffacer: [], nut: null, jours: {}, sauve: null };
 // Une copie de secours est faite une fois par jour. Si les données sont illisibles, elles sont mises de côté et la copie prend le relais.
 const lireCle = c => { const t = localStorage.getItem(c); if (!t) return null; const o = JSON.parse(t); if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('illisible'); return o; };
+// Une seule entrée abîmée ne bloque plus tout : elle est écartée, l'original est gardé de côté, et c'est dit à l'écran.
+let message = '';
+const poids = o => (o?.hist?.length || 0) + Object.values(o?.jours || {}).reduce((a, j) => a + (j?.e?.length || 0), 0);
+function reparer(lu) { const { d, perdus, touches } = C.sain(lu), n = Nutri.sain(d.nut, d.jours, perdus, touches); return { d: { ...d, nut: n.nut, jours: n.jours }, perdus, touches }; }
+// Ce qui a été écarté revient de la copie du jour, et seulement ça : une séance ou une ligne supprimée exprès ne revient pas.
+function completer(d, perdus, touches, c) {
+  const manque = (...n) => n.some(x => perdus.includes(x)), ajoute = (l, l2) => [...l, ...l2.filter(x => !l.some(y => y.id === x.id))], ote = new Set(d.aEffacer || []);
+  d.hist = d.hist.map(l => touches.has(l.id) && c.hist.find(x => x.id === l.id) || l);
+  if (manque('séance', 'historique')) d.hist = ajoute(d.hist, c.hist.filter(l => !ote.has(l.id))); d.hist.sort((a, b) => a.date < b.date ? 1 : -1);
+  for (const k in c.jours) if (!d.jours[k] ? touches.has(k) || manque('journal') : touches.has(k)) d.jours[k] = d.jours[k] ? { ...d.jours[k], e: ajoute(d.jours[k].e, c.jours[k].e).sort((a, b) => (a.at || 0) - (b.at || 0)) } : c.jours[k];
+  if (d.nut && c.nut) { if (manque('aliment')) d.nut.foods = ajoute(d.nut.foods, c.nut.foods); if (manque('repas', 'ingrédient')) d.nut.repas = ajoute(d.nut.repas, c.nut.repas); if (manque('objectifs')) d.nut.obj = c.nut.obj; }
+  if (manque('programme', 'séance du programme', 'exercice du programme') && c.prog) d.prog = c.prog; if (manque('séance en cours') && !d.draft) d.draft = c.draft; d.nut ||= c.nut;
+}
 {
+  const tenter = (f, d = null) => { try { return f(); } catch (e) { return d; } }, decote = () => tenter(() => localStorage.setItem(CLE + '.abime', localStorage.getItem(CLE)));
   let lu = null, casse = false;
-  try { lu = lireCle(CLE); } catch (e) { casse = true; try { localStorage.setItem(CLE + '.abime', localStorage.getItem(CLE)); } catch (e2) {} }
-  if (!lu) try { lu = lireCle(CLE + '.secours'); } catch (e) {}
-  if (lu) Object.assign(D, lu);
-  try { const j = new Date().toDateString(); if (lu && !casse && localStorage.getItem(CLE + '.jour') !== j) { localStorage.setItem(CLE + '.secours', JSON.stringify(D)); localStorage.setItem(CLE + '.jour', j); } } catch (e) {}
+  try { lu = lireCle(CLE); } catch (e) { casse = true; decote(); }
+  const copie = tenter(() => lireCle(CLE + '.secours')), jour = tenter(() => localStorage.getItem(CLE + '.jour'));
+  if (!lu && copie) { lu = copie; message = 'Tes données étaient ' + (casse ? 'illisibles' : 'absentes') + '. J’ai repris la copie du ' + (isNaN(new Date(jour)) || !jour ? 'téléphone' : new Date(jour).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })) + '.'; }
+  if (lu) {
+    const { d, perdus, touches } = reparer(lu);
+    if (perdus.length) {
+      if (!casse) decote(); casse = true; const c = copie && lu !== copie ? reparer(copie).d : null;
+      if (c) completer(d, perdus, touches, c);
+      message ||= 'Une partie de tes données était abîmée. Le reste est intact.';
+    }
+    Object.assign(D, d);
+  }
+  // la copie du jour ; si elle est bien plus maigre que la précédente, l'ancienne est gardée à côté
+  tenter(() => { const j = new Date().toDateString(); if (!lu || casse || jour === j) return; if (copie && poids(copie) > 2 * poids(D) && poids(copie) > poids(tenter(() => lireCle(CLE + '.avant')))) { localStorage.setItem(CLE + '.avant', localStorage.getItem(CLE + '.secours')); message ||= 'Il y a beaucoup moins de données qu’avant. Une copie est gardée : Sauvegarde, puis Restaurer.'; } localStorage.setItem(CLE + '.secours', JSON.stringify(D)); localStorage.setItem(CLE + '.jour', j); });
 }
 D.nut ||= JSON.parse(JSON.stringify(Nutri.DEPART)); D.nut.ordre ||= []; D.jours ||= {};
-let sature = false; // le téléphone refuse d'enregistrer : on le dit, au lieu de perdre des données en silence
+// le téléphone refuse d'enregistrer : on le dit tant que ça dure, au lieu de perdre des données en silence. Les copies cèdent leur place une par une, la plus utile en dernier.
+let ditPlein = -1e9;
 const garder = () => {
-  const t = JSON.stringify(D); let ok = false;
-  try { localStorage.setItem(CLE, t); ok = true; } catch (e) { try { localStorage.removeItem(CLE + '.secours'); localStorage.removeItem(CLE + '.abime'); localStorage.setItem(CLE, t); ok = true; } catch (e2) {} }
-  if (!ok && !sature) setTimeout(() => avis('Enregistrement impossible, la mémoire est pleine. Fais une sauvegarde maintenant.')); sature = !ok;
+  const t = JSON.stringify(D); let ok = false, cede = false;
+  for (const k of ['', '.abime', '.avant', '.secours']) try { if (k) { if (localStorage.getItem(CLE + k) === null) continue; localStorage.removeItem(CLE + k); if (k === '.secours') { localStorage.removeItem(CLE + '.jour'); cede = true; } } localStorage.setItem(CLE, t); ok = true; break; } catch (e) {}
+  if (!ok && performance.now() - ditPlein > 3500) { ditPlein = performance.now(); setTimeout(() => avis('Enregistrement impossible, la mémoire est pleine. Fais une sauvegarde maintenant.')); }
+  if (ok && cede) setTimeout(() => avis('La mémoire du téléphone est presque pleine. Fais une sauvegarde.')); return ok;
 };
+// deux fenêtres ouvertes : chacune suit ce que l'autre vient d'écrire, aucune n'écrase l'autre
+addEventListener('storage', e => { if (e.key !== CLE || !e.newValue) return; try { const { d, perdus } = reparer(JSON.parse(e.newValue)); if (perdus.length) return; Object.assign(D, d); if (V.nom === 'exo' && !D.draft) V = { nom: 'accueil' }; if ($('#feuille').hidden) rafraichir(); } catch (x) {} });
 const prog = () => D.prog || PROGRAMME;
 const seances = () => prog().seances;
 const seance = id => seances().find(s => s.id === id);
@@ -113,7 +141,7 @@ function quand(iso) { const n = Math.round((jour(Date.now()) - jour(iso)) / 864e
 const date = (iso, o) => new Date(iso).toLocaleDateString('fr-FR', o);
 const Maj = s => s[0].toUpperCase() + s.slice(1);
 function prochaine() {
-  const l = seances(), i = l.findIndex(s => s.id === D.hist[0]?.sid);
+  const l = seances(), der = D.hist.find(x => Date.parse(x.date) <= Date.now() + 864e5), i = l.findIndex(s => s.id === der?.sid);   // une séance datée du futur (horloge en avance) ne compte pas comme la dernière
   return i >= 0 ? l[(i + 1) % l.length] : seance(prog().debut) || l[0];
 }
 const titre = s => s.zone || s.nom, sousTitre = s => s.zone ? s.nom : ''; // le nom qui parle d'abord : « Pecs et dos », puis « Séance 1 »
@@ -125,17 +153,27 @@ const compte = s => { const n = s.exos.filter(e => !e.cardio).length; return n +
 let V = { nom: 'accueil' };
 // Le décor et le titre n'entrent en scène qu'une fois, à l'ouverture de l'app ou d'un onglet : jamais au retour ni quand l'écran se met à jour.
 function arrive(m) { m.classList.add('arrive'); clearTimeout(arrive.h); arrive.h = setTimeout(() => m.classList.remove('arrive'), 1500); }
+// Un appui ne vaut que pour ce qu'on voyait : ce qui vient d'arriver sous le doigt ne répond pas tout de suite. Compté avec performance.now(), qui ne recule jamais.
+let tEcran = -1e9, tBas = -1e9, tFeuille = -1e9, tListe = -1e9, sigBas = '', iListe = '', saisi = false, enRetard = false, vueLe = '';
+const ilYA = t => performance.now() - t, LISTE = /^n-(suppr|fav)$/;
+const tropTot = b => b.closest('#feuille') ? ilYA(tFeuille) < (b.matches('.rouge') ? 550 : b.matches('.moinsr') ? 450 : 350) : b.closest('#bas') ? ilYA(tBas) < 350 : LISTE.test(b.dataset.a) ? ilYA(tListe) < 400 && (b.dataset.a !== 'n-fav' || (V.o || 'fav') === 'fav' || b.dataset.i === iListe) : b.dataset.a !== 'retour' && !!b.closest('main') && ilYA(tEcran) < 300;
+const fermeClavier = () => { const a = document.activeElement; if (a && a !== document.body && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) a.blur(); };
+const cleVue = () => new Date().toDateString() + Nutri.cle(Date.now());
+function rattraper() { if (vueLe && vueLe !== cleVue() && $('#feuille').hidden && V.nom !== 'exo') rafraichir(); } // app restée ouverte : le jour a changé
 function aller(v, sens = '', dir) {
-  G.depart(sens, dir); V = v; correction = null; rafraichir();
+  if (document.activeElement?.closest?.('main')) fermeClavier(); // sinon l'écran ne changerait pas
+  G.depart(sens, dir); V = v; correction = null; tEcran = performance.now();
+  try { rafraichir(); } catch (e) { console.error(e); V = { nom: 'accueil' }; rafraichir(); setTimeout(() => avis('Cet écran n’a pas pu s’ouvrir. Tes données sont intactes.')); }
   const m = $('#vue'); m.classList.remove('avance', 'recule', 'fondu', 'arrive'); if (sens) { void m.offsetWidth; m.classList.add(sens); }
   if (sens === 'fondu') arrive(m);
   scrollTo(0, 0); veille();
 }
 function rafraichir() {
-  const a = document.activeElement; if (a && a.tagName === 'INPUT' && a.closest('main')) return; // jamais pendant une saisie
+  const a = document.activeElement; if (a && a.tagName === 'INPUT' && a.closest('main')) { enRetard = true; return; } // jamais pendant une saisie : ce sera fait à la fin
+  enRetard = false; vueLe = cleVue();
   if (V.sid && !seance(V.sid)) V = { nom: 'accueil' };
   if (V.nom === 'exo' && !seance(V.sid).exos.some(e => e.id === V.id)) V = { nom: 'seance', sid: V.sid };
-  const m = $('#vue'); m.classList.toggle('exo', V.nom === 'exo'); hBas = ''; m.innerHTML = VUES[V.nom](); $('#bas').innerHTML = hBas;
+  const m = $('#vue'); m.classList.toggle('exo', V.nom === 'exo'); hBas = ''; m.innerHTML = VUES[V.nom](); $('#bas').innerHTML = hBas; const sig = [...$('#bas').querySelectorAll('[data-a]')].map(b => b.dataset.a + (b.dataset.e || '')).join(); if (sig !== sigBas) { sigBas = sig; tBas = performance.now(); }
   $('#ajout').hidden = V.nom !== 'nutrition'; NV.apres(); G.apres(); Lumiere.bouton();
   const t = V.nom === 'accueil' || V.nom === 'nutrition', o = $('#onglets'), vus = o.hidden; o.hidden = !t; o.dataset.v = V.nom; ambiance();
   if (t && !o.firstChild) { // une rangée à toucher, et sa copie agrandie et colorée qui n'apparaît que sous la bulle de verre
@@ -155,7 +193,7 @@ const aLaUne = () => entame(D.draft) && seance(D.draft.sid) || prochaine();
 // Le décor 3D d'une séance : choisi par ce qu'on y travaille, sinon par son rang.
 const DECORS = ['banc', 'escalier', 'halteres', 'dips'], PAR_EXO = { bench: 0, incline: 0, press: 1, legcurl: 1, legext: 1, thrust: 1, adduct: 1, ohp: 2, curlbarre: 2, curlassis: 2, neutre: 2, pecdeck: 3, dips: 3, triceps: 3, overhead: 3 };
 function decor(sid) { const l = seances(), i = l.findIndex(s => s.id === sid), k = PAR_EXO[l[i]?.exos[0]?.id]; return DECORS[k ?? Math.max(0, i) % 4]; }
-const cine = (sid, h) => `<div class="cine ${decor(sid)}" style="--im:url(decor/${decor(sid)}.webp);--h:${h}" aria-hidden="true"><i></i></div>`;
+const cine = (sid, h) => `<div class="cine ${decor(sid)}" style="--im:url(decor/${decor(sid)}.webp);--h:${h}" aria-hidden="true"><i class="haut"></i><i></i></div>`;
 const long = t => t.length > 12 ? ' class="long"' : '';
 const coche = (c = '') => `<span class="etat oui ${c}">${I.ok}</span>`, RIEN = '<span class="etat non"></span>';
 const jauge = l => `<div class="jauge">${l.map(x => `<i class="${x ? 'on' : ''}"></i>`).join('')}</div>`;
@@ -202,10 +240,11 @@ const VUES = {
   },
   // Le bilan : toutes les séances, année par année.
   histo() {
-    const an = V.an ||= new Date().getFullYear(), ans = C.annees(D.hist, Date.now()), b = C.bilanAn(D.hist, an), auj = new Date(), h = Math.floor(b.min / 60), temps = h ? h + ' h' + (b.min % 60 ? ' ' + String(b.min % 60).padStart(2, '0') : '') : b.min + ' min';
+    const y = new Date().getFullYear(), ans = C.annees(D.hist, Date.now()), pleines = ans.filter(a => C.bilanAn(D.hist, a).n), prec = pleines.filter(a => a < y).at(-1), an = V.an ||= pleines.includes(y) ? y : prec || y, b = C.bilanAn(D.hist, an), // en janvier, le bilan s'ouvre sur la dernière année qui a des séances
+       auj = new Date(), h = Math.floor(b.min / 60), temps = h ? h + ' h' + (b.min % 60 ? ' ' + String(b.min % 60).padStart(2, '0') : '') : b.min + ' min';
     const avant = Math.ceil((new Date(an, 0, 1) - auj) / 864e5), noms = Array.from({ length: 12 }, (_, m) => Maj(new Date(2026, m, 1).toLocaleDateString('fr-FR', { month: 'long' })));
     return nav('') + `<div class="titre"><h1>Bilan</h1></div>${ans.length > 1 ? `<div class="seg gl" style="--n:${ans.length}" data-s="${ans.indexOf(an)}"><i></i>${ans.map(a => `<button data-a="an" data-an="${a}" aria-pressed="${a === an}">${a}</button>`).join('')}</div>` : ''}
-      <section class="grp total"><b>${b.n}</b><h2>${b.n > 1 ? 'séances' : 'séance'} en ${an}</h2><p>${b.n ? temps + ' d’entraînement, ' + b.series + (b.series > 1 ? ' séries' : ' série') : avant > 0 ? `L’année commence ${avant === 1 ? 'demain' : 'dans ' + avant + ' jours'}.` : 'Ta première séance terminée apparaîtra ici.'}</p>
+      <section class="grp total"><b>${b.n}</b><h2>${b.n > 1 ? 'séances' : 'séance'} en ${an}</h2><p>${b.n ? temps + ' d’entraînement, ' + b.series + (b.series > 1 ? ' séries' : ' série') : avant > 0 ? `L’année commence ${avant === 1 ? 'demain' : 'dans ' + avant + ' jours'}.` : prec && an > prec ? `Ta première séance de ${an} apparaîtra ici. Les autres sont dans ${prec}, juste à côté.` : 'Ta première séance terminée apparaîtra ici.'}</p>
       ${b.n ? `<div class="quatre">${seances().map(s => `<div class="${b.par[s.id] ? '' : 'zero'}">${img(s.exos[0] || {})}<b>${b.par[s.id] || 0}</b><small>${esc(s.nom)}</small></div>`).join('')}</div>` : ''}</section>
       <div class="grp an">${noms.map((n, m) => mois(an, m, n, b, auj)).join('')}</div>
       ${b.mois.map(({ m, l }) => `<h2 class="lab" id="mois-${m}">${noms[m]}<span>${l.length} ${l.length > 1 ? 'séances' : 'séance'}</span></h2><div class="grp">${l.map(x => `<button class="row" data-a="log" data-i="${esc(x.id)}">${img(x.exos[0] || {})}<span class="tx">${esc(titreLog(x))}<small>${Maj(date(x.date, { weekday: 'long', day: 'numeric' }))}</small></span>${x.min ? `<span class="val">${x.min} min</span>` : ''}${I.chev}</button>`).join('')}</div>`).join('')}
@@ -248,7 +287,7 @@ function valeur(ex) {
   const d = D.draft, i = faits(ex.id).length;
   if (correction != null) return correction.v;
   if (d.val && d.val.id === ex.id && d.val.i === i) return d.val;
-  const p = d.plan[ex.id], P = k => p[Math.min(k, p.length - 1)];
+  const p = d.plan[ex.id] ||= C.plan(ex, perfs(ex.id)), P = k => p[Math.min(k, p.length - 1)];
   const av = faits(ex.id)[i - 1], kg = i ? Math.max(0, Math.round((av.kg + P(i).kg - P(i - 1).kg) * 100) / 100) : P(0).kg;
   return d.val = { id: ex.id, i, kg, reps: P(i).reps };
 }
@@ -293,6 +332,7 @@ function ecranExo() {
 // Chaque quart de seconde : on ne touche qu'au temps et à l'arc, jamais au reste de l'écran.
 function battre() {
   const d = D.draft; if (!d) return;
+  if (d.repos && d.repos.fin - Date.now() > d.repos.total * 1000 + 2000) d.repos.fin = Date.now() + d.repos.total * 1000; // l'heure du téléphone a reculé
   if (d.repos && d.repos.fin <= Date.now()) {
     const retard = Date.now() - d.repos.fin; d.repos = null; sauver('draft');
     if (retard < 4000) sonner();
@@ -313,7 +353,7 @@ function battre() {
 }
 
 /* ---------- pendant la séance ---------- */
-const vierge = sid => ({ sid, debut: Date.now(), vu: Date.now(), repos: null, sets: {}, plan: {}, avis: {}, leger: {}, extra: {}, passe: {}, cardio: {}, min: {}, val: null, exo: null });
+const vierge = sid => ({ sid, debut: Date.now(), vu: Date.now(), repos: null, sets: {}, plan: {}, avis: {}, leger: {}, extra: {}, passe: {}, cardio: {}, min: {}, noms: {}, val: null, exo: null });
 function ouvrir(sid, id, sens = 'avance') {
   if (D.draft && D.draft.sid !== sid && entame(D.draft)) {
     const a = seance(D.draft.sid);
@@ -327,32 +367,41 @@ function ouvrir(sid, id, sens = 'avance') {
 }
 function toucher() { D.draft.vu = Date.now(); sauver('draft'); }
 const exoCourant = () => seance(V.sid).exos.find(e => e.id === V.id);
+const nomme = ex => { (D.draft.noms ||= {})[ex.id] = ex.nom; };
+const nomDe = id => D.draft?.noms?.[id] || [...D.hist.flatMap(l => l.exos), ...[...seances(), ...PROGRAMME.seances].flatMap(s => s.exos)].find(e => e.id === id)?.nom || 'Exercice';
+// On enregistre ce qui a été fait, pas ce que dit le programme : un exercice retiré en pleine séance garde ses séries.
 function cloturer() {
-  const d = D.draft, s = seance(d.sid), exos = [], P = copie(prog());
-  for (const e of s?.exos || []) {
-    if (e.cardio) { if (d.cardio[e.id] != null) exos.push({ id: e.id, nom: e.nom, minutes: d.cardio[e.id] }); continue; }
-    const sets = (d.sets[e.id] || []).map(({ kg, reps }) => ({ kg, reps })); if (!sets.length) continue;
-    const o = { id: e.id, nom: e.nom, sets }; if (d.leger[e.id]) o.leger = true; exos.push(o);
-    const pas = C.apprendrePas(e, o, perfs(e.id).find(p => !p.leger));
-    if (pas !== e.pas) { P.seances.find(x => x.id === s.id).exos.find(x => x.id === e.id).pas = pas; D.prog = P; D.sales.prog = Date.now(); }
-  }
-  const l = { id: 'l' + Date.now().toString(36), sid: d.sid, nom: s?.nom || 'Séance', date: new Date(d.debut).toISOString(), min: Math.max(1, Math.round((d.vu - d.debut) / 6e4)), exos };
+  const d = D.draft, s = seance(d.sid), exos = [], P = copie(prog()), vus = new Set();
+  const noter = (id, nom, e) => {
+    vus.add(id); const sets = (d.sets[id] || []).map(({ kg, reps }) => ({ kg, reps })); if (!sets.length) return;
+    const av = perfs(id).filter(p => !p.leger), o = { id, nom, sets }; if (d.leger[id] && !(av[0] && C.maxKg(o) >= C.maxKg(av[0]))) o.leger = true; exos.push(o); // annoncée légère, mais soulevée comme d'habitude : elle compte
+    if (!e) return; const pas = C.apprendrePas(e, o, av[0], av);
+    if (pas !== e.pas) { o.cran = e.pas; P.seances.find(x => x.id === s.id).exos.find(x => x.id === id).pas = pas; D.prog = P; D.sales.prog = Date.now(); }
+  };
+  for (const e of s?.exos || []) { if (!e.cardio) noter(e.id, e.nom, e); else { vus.add(e.id); if (d.cardio[e.id] != null) exos.push({ id: e.id, nom: e.nom, minutes: d.cardio[e.id] }); } }
+  for (const id of Object.keys(d.sets)) if (!vus.has(id)) noter(id, nomDe(id));
+  for (const id of Object.keys(d.cardio)) if (!vus.has(id) && d.cardio[id] != null) exos.push({ id, nom: nomDe(id), minutes: d.cardio[id] });
+  const l = { id: 'l' + Date.now().toString(36), sid: d.sid, nom: s?.nom || 'Séance', date: new Date(d.debut).toISOString(), min: C.minutes(d), exos };
   D.hist.unshift(l); D.hist.sort((a, b) => a.date < b.date ? 1 : -1); D.aEnvoyer.push(l.id); D.draft = null; sauver('draft');
   return l.id;
 }
 
 /* ---------- feuilles ---------- */
 let surOK = null, options = [];
-let avisFin = null, avisAnnuler = null;
-function avis(texte, annuler) { const a = $('#avis'); avisAnnuler = annuler || null; a.innerHTML = `<span>${esc(texte)}</span>${annuler ? '<button data-a="annuler">Annuler</button>' : ''}`; a.hidden = false; clearTimeout(avisFin); avisFin = setTimeout(() => a.hidden = true, annuler ? 6000 : 4000); }
-function feuille(h, menu) { const f = $('#feuille'); f.innerHTML = `<div role="dialog" aria-modal="true">${h}</div>`; const c = 'feuille ' + (menu === true ? 'menu' : menu || ''), deja = !f.hidden && f.dataset.c === c; f.dataset.c = c; f.className = c + (deja ? ' deja' : ''); f.hidden = false; }
-function fermer(de) { G.sortie(typeof de === 'number' ? de : 0); $('#feuille').hidden = true; $('#feuille').innerHTML = ''; surOK = null; }
+let avisFin = null, avisAnnuler = null, avisGroupe = '', avisN = 1;
+// groupe : deux suppressions coup sur coup s'annulent ensemble
+function avis(texte, annuler, groupe) {
+  const a = $('#avis'); if (annuler && groupe && groupe === avisGroupe && !a.hidden && avisAnnuler) { const avant = avisAnnuler, moi = annuler; annuler = () => { moi(); avant(); }; texte = ++avisN + (groupe === 'f' ? ' favoris retirés' : ' suppressions'); } else avisN = 1;
+  avisGroupe = groupe || ''; avisAnnuler = annuler || null; a.innerHTML = `<span>${esc(texte)}</span>${annuler ? '<button data-a="annuler">Annuler</button>' : ''}`; a.hidden = false; clearTimeout(avisFin); avisFin = setTimeout(() => a.hidden = true, annuler ? 6000 : 4000);
+}
+function feuille(h, menu) { const f = $('#feuille'); tFeuille = performance.now(); f.innerHTML = `<div role="dialog" aria-modal="true">${h}</div>`; const c = 'feuille ' + (menu === true ? 'menu' : menu || ''), deja = !f.hidden && f.dataset.c === c; f.dataset.c = c; f.className = c + (deja ? ' deja' : ''); f.hidden = false; }
+function fermer(de) { G.sortie(typeof de === 'number' ? de : 0); $('#feuille').hidden = true; $('#feuille').innerHTML = ''; surOK = null; saisi = false; if (enRetard) setTimeout(rafraichir); else setTimeout(rattraper, 60); }
 function choix(q, o) { options = o; feuille(`${q ? `<p class="q">${q}</p>` : ''}<div class="grp">${o.map(([n, , r], i) => `<button class="row act${r ? ' rouge' : ''}" data-a="opt" data-i="${i}">${n}</button>`).join('')}</div>${q ? '<button class="btn doux" data-a="fermer">Annuler</button>' : ''}`, !q); }
 const champ = (id, n, v, m) => `<label class="row"><span>${n}</span><input id="${id}" value="${esc(v)}" ${m ? `inputmode="${m}"` : ''} autocomplete="off"></label>`;
 function modifier(sid, id) {
   const s = seance(sid), i = s.exos.findIndex(e => e.id === id), e = i >= 0 ? s.exos[i] : { nom: '', note: '', series: 3, min: 10, max: 12, kg: [20], pas: 2.5 };
   const change = f => { const P = copie(prog()); f(P.seances.find(x => x.id === sid).exos); D.prog = P; sauver('prog'); fermer(); rafraichir(); };
-  options = [['Monter', () => change(x => x.splice(i - 1, 0, x.splice(i, 1)[0]))], ['Descendre', () => change(x => x.splice(i + 1, 0, x.splice(i, 1)[0]))], ['Supprimer l’exercice', () => choix('Supprimer ' + esc(e.nom) + ' du programme ? Tes séances passées restent dans l’historique.', [['Supprimer', () => change(x => x.splice(i, 1)), 1]]), 1]];
+  options = [['Monter', () => change(x => x.splice(i - 1, 0, x.splice(i, 1)[0]))], ['Descendre', () => change(x => x.splice(i + 1, 0, x.splice(i, 1)[0]))], ['Supprimer l’exercice', () => choix('Supprimer ' + esc(e.nom) + ' du programme ? ' + (D.draft && (faits(e.id).length || D.draft.cardio[e.id] != null) ? 'Ce que tu as fait aujourd’hui' : 'Tes séances passées') + ' reste' + (D.draft && (faits(e.id).length || D.draft.cardio[e.id] != null) ? '' : 'nt') + ' dans l’historique.', [['Supprimer', () => { if (D.draft) nomme(e); change(x => x.splice(i, 1)); }, 1]]), 1]];
   feuille(`<div class="ft"><button data-a="fermer">Annuler</button><b>${i < 0 ? 'Nouvel exercice' : 'Modifier'}</b><button data-a="enreg">OK</button></div><p class="err" id="err"></p>
     <div class="choix" aria-label="Image">${FIGURES.cles.map(k => `<button data-a="figure" data-k="${k}" aria-label="Image ${k}" aria-pressed="${k === FIGURES.cle(e)}">${img({ fig: k })}</button>`).join('')}</div>
     <div class="grp">${champ('f-nom', 'Nom', e.nom)}${champ('f-note', 'Note', e.note)}${e.cardio ? '' : champ('f-reglage', 'Réglage machine', e.reglage || '')}</div><div class="grp">${e.cardio ? champ('f-min', 'Minutes', e.minutes, 'numeric') :
@@ -368,11 +417,12 @@ function modifier(sid, id) {
       Object.assign(o, { series: ent('series'), min: ent('rmin'), max: ent('rmax'), pas: lire(g('pas')), repos: ent('repos'), reglage: g('reglage') });
       const br = lire(g('barre')); if (br == null) delete o.barre; else o.barre = br;
       if (!(o.series >= 1 && o.series <= 10)) return err('Entre 1 et 10 séries.');
-      if (!(o.min >= 1 && o.max >= o.min)) return err('Le maximum de reps doit être au moins égal au minimum.');
-      if (!(o.pas > 0)) return err('Le cran de charge doit être supérieur à 0.');
+      if (!(o.min >= 1 && o.max >= o.min)) return err('Le maximum de reps doit être au moins égal au minimum.'); if (o.max > 200) return err('Pas plus de 200 reps.');
+      if (!(o.pas > 0)) return err('Le cran de charge doit être supérieur à 0.'); if (o.pas > 100 || o.barre > 100) return err('Pas plus de 100 kg pour le cran et pour la barre.');
       if (!(o.repos >= 10 && o.repos <= 900)) return err('Le repos doit être entre 10 et 900 secondes.');
       if ($('#f-kg')) { const k = lire(g('kg')); if (k == null) return err('Indique une charge, ou 0.'); if (k !== e.kg[0] || i < 0) o.kg = [k]; }
-      if (D.draft?.plan[o.id] && !faits(o.id).length) { D.draft.plan[o.id] = C.plan(o, perfs(o.id)); D.draft.val = null; D.sales.draft = Date.now(); }
+      // le plan du jour n'est refait que si l'objectif change ; un conseil déjà accepté est alors reproposé au lieu d'être perdu
+      if (D.draft?.plan[o.id] && !faits(o.id).length && ['series', 'min', 'max', 'kg'].some(k => String(o[k]) !== String(e[k]))) { D.draft.plan[o.id] = C.plan(o, perfs(o.id)); delete D.draft.avis[o.id]; delete D.draft.leger[o.id]; D.draft.val = null; D.sales.draft = Date.now(); }
     }
     change(x => i < 0 ? x.splice(x.at(-1)?.cardio ? x.length - 1 : x.length, 0, o) : x[i] = o);
   };
@@ -391,10 +441,11 @@ function sonner() {
 async function veille() {
   try { if (V.nom === 'exo') { if (!verrou) { verrou = await navigator.wakeLock.request('screen'); verrou.addEventListener('release', () => verrou = null); } } else if (verrou) { verrou.release(); verrou = null; } } catch (e) { verrou = null; }
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { battre(); veille(); envoyer(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { rattraper(); battre(); veille(); envoyer(); } });
+setInterval(rattraper, 20000);
 
 /* ---------- gestes ---------- */
-let dernier = 0;
+let dernier = -1e9;
 const A = {
   onglet: b => { if (V.nom !== b.dataset.v) aller({ nom: b.dataset.v }, 'fondu', b.dataset.v === 'nutrition' ? 1 : -1); },
   accueil: () => aller({ nom: 'accueil' }, 'recule'),
@@ -411,15 +462,15 @@ const A = {
   reprendre() { const s = seance(D.draft.sid), e = s.exos.find(x => faits(x.id).length && !fini(x)) || s.exos.find(x => !fini(x) && !D.draft.passe[x.id]); e ? ouvrir(s.id, e.id) : aller({ nom: 'seance', sid: s.id }, 'avance'); },
   exo: b => ouvrir(V.sid, b.dataset.e),
   valider() {
-    if (Date.now() - dernier < 500) return; dernier = Date.now(); // un double appui ne compte pas deux séries
-    const ex = exoCourant(), d = D.draft, v = valeur(ex);
+    if (ilYA(dernier) < 500) return; dernier = performance.now(); // un double appui ne compte pas deux séries
+    const ex = exoCourant(), d = D.draft, v = valeur(ex); nomme(ex);
     if (!entame(d)) d.debut = Math.max(d.debut, Date.now() - 10 * 6e4);
     (d.sets[ex.id] ||= []).push({ kg: v.kg, reps: v.reps, at: Date.now() }); d.val = null; d.avis[ex.id] ??= 'non';
     const r = ex.repos || prog().repos; d.repos = { fin: Date.now() + r * 1000, total: r };
     toucher(); neuf = true; rafraichir(); neuf = false; battre(); scrollTo({ top: 0, behavior: 'smooth' });
   },
-  passer() { if (Date.now() - dernier < 600) return; D.draft.repos = null; dernier = Date.now(); toucher(); rafraichir(); battre(); },
-  plus15() { const r = D.draft.repos; if (!r || Date.now() - dernier < 600) return; r.fin += 15000; r.total += 15; toucher(); battre(); },
+  passer() { if (ilYA(dernier) < 600) return; D.draft.repos = null; dernier = performance.now(); toucher(); rafraichir(); battre(); },
+  plus15() { const r = D.draft.repos; if (!r) return rafraichir(); if (ilYA(dernier) < 600) return; r.fin += 15000; r.total += 15; toucher(); battre(); },
   avis(b) {
     const ex = exoCourant(), d = D.draft, c = conseilDe(ex); d.avis[ex.id] = b.dataset.v ? 'oui' : 'non';
     if (b.dataset.v && c) { d.plan[ex.id] = d.plan[ex.id].map(s => ({ kg: Math.max(0, Math.round((s.kg + c.delta) * 100) / 100), reps: c.reps })); if (c.leger) d.leger[ex.id] = true; d.val = null; }
@@ -428,8 +479,11 @@ const A = {
   corriger(b) { const i = +b.dataset.i; if (correction?.i === i) correction = null; else { const s = faits(V.id)[i]; correction = { i, v: { kg: s.kg, reps: s.reps } }; } rafraichir(); battre(); },
   'corr-ok'() { Object.assign(D.draft.sets[V.id][correction.i], correction.v); correction = null; D.draft.val = null; toucher(); rafraichir(); battre(); },
   'corr-suppr'() { D.draft.sets[V.id].splice(correction.i, 1); correction = null; D.draft.val = null; D.draft.repos = null; toucher(); rafraichir(); battre(); },
-  extra() { D.draft.extra[V.id] = faits(V.id).length + 1 - exoCourant().series; toucher(); rafraichir(); battre(); },
-  cardio() { const e = exoCourant(); D.draft.cardio[e.id] = D.draft.min[e.id] ?? e.minutes; toucher(); neuf = true; rafraichir(); neuf = false; },
+  extra() {
+    const id = V.id, d = D.draft, av = d.extra[id]; d.extra[id] = faits(id).length + 1 - exoCourant().series; toucher(); rafraichir(); battre();
+    avis('Une série de plus.', () => { if (D.draft !== d) return; if (av == null) delete d.extra[id]; else d.extra[id] = av; toucher(); rafraichir(); battre(); });
+  },
+  cardio() { const e = exoCourant(); nomme(e); D.draft.cardio[e.id] = D.draft.min[e.id] ?? e.minutes; toucher(); neuf = true; rafraichir(); neuf = false; },
   'cardio-annule'() { delete D.draft.cardio[V.id]; toucher(); rafraichir(); },
   terminer() {
     const s = seance(D.draft.sid), n = s.exos.filter(e => !fini(e) && !D.draft.passe[e.id]).length;
@@ -440,6 +494,7 @@ const A = {
     const ex = exoCourant(), s = seance(V.sid), h = perfs(ex.id);
     choix('', [...(ex.cardio ? [] : [['Dernières fois', () => feuille(`<div class="ft"><span></span><b>${esc(ex.nom)}</b><button data-a="fermer">OK</button></div>${h.length ? `<div class="grp">${h.slice(0, 12).map(p => `<div class="row"><span>${detail(p.sets)}<small>${Maj(date(p.date, { weekday: 'short', day: 'numeric', month: 'short' }))}${p.leger ? ', séance légère' : ''}</small></span></div>`).join('')}</div>` : '<p class="q">Rien encore. Tes prochaines séances apparaîtront ici.</p>'}`)]]),
       ...(ex.cardio ? [] : [[ex.reglage ? 'Changer le réglage machine' : 'Ajouter un réglage machine', () => A.repere()]]),
+      ...(!ex.cardio && D.draft.extra[ex.id] > 0 && faits(ex.id).length < nbSeries(ex) ? [['Enlever la série en plus', () => { D.draft.extra[ex.id] = Math.max(0, faits(ex.id).length - ex.series); toucher(); rafraichir(); battre(); }]] : []),
       ['Modifier l’exercice', () => modifier(V.sid, ex.id)],
       ['Passer cet exercice', () => { D.draft.passe[ex.id] = true; D.draft.repos = null; toucher(); const n = suivant(s, ex.id); n ? ouvrir(s.id, n.id) : A.retour(); }]]);
   },
@@ -458,7 +513,7 @@ const A = {
   modif: b => modifier(V.sid, b.dataset.e), ajout: () => modifier(V.sid, null), 'modif-fin'() { V.modif = false; rafraichir(); },
   // Corriger une séance passée : changer d'exercice, de charge ou de reps, en retirer ou en ajouter un.
   'log-exo'(b) {
-    const l = D.hist.find(x => x.id === V.id), i = b.dataset.i == null ? -1 : +b.dataset.i, e = l.exos[i], card = !!e && !e.sets, tous = seances().flatMap(s => s.exos).filter(x => !!x.cardio === card);
+    let l = D.hist.find(x => x.id === V.id); const i = b.dataset.i == null ? -1 : +b.dataset.i, e = l.exos[i], card = !!e && !e.sets, tous = seances().flatMap(s => s.exos).filter(x => !!x.cardio === card);
     if (e && !tous.some(x => x.id === e.id)) tous.unshift(e);
     const serie = (s, j) => `<div class="row sr"><span>Série ${j + 1}</span><input class="l-k" inputmode="decimal" value="${s ? fmt(s.kg) : ''}" aria-label="Série ${j + 1}, kg" autocomplete="off"><i>kg ×</i><input class="l-r" inputmode="numeric" value="${s ? s.reps : ''}" aria-label="Série ${j + 1}, reps" autocomplete="off"></div>`;
     feuille(`<div class="ft"><button data-a="fermer">Annuler</button><b>${e ? 'Corriger' : 'Ajouter'}</b><button data-a="enreg">OK</button></div><p class="err" id="err"></p>
@@ -467,9 +522,9 @@ const A = {
       ${e ? '<div class="grp"><button class="row act rouge" data-a="log-oter">Retirer de cette séance</button></div>' : ''}`, 'haut');
     A['log-serie'] = () => { const z = $('#l-sr'), k = z.querySelectorAll('.l-k'); z.insertAdjacentHTML('beforeend', serie(null, k.length)); if (k.length) z.lastElementChild.querySelector('.l-k').value = k[k.length - 1].value; };
     const fini = () => { if (!D.aEnvoyer.includes(l.id)) D.aEnvoyer.push(l.id); sauver(); fermer(); rafraichir(); };
-    A['log-oter'] = () => { if (l.exos.length === 1) return void ($('#err').textContent = 'C’est le seul exercice : supprime plutôt la séance.'); l.exos.splice(i, 1); fini(); avis(`${e.nom} : retiré`, () => { l.exos.splice(i, 0, e); fini(); }); };
+    A['log-oter'] = () => { l = D.hist.find(x => x.id === l.id) || l; if (l.exos.length === 1) return void ($('#err').textContent = 'C’est le seul exercice : supprime plutôt la séance.'); l.exos.splice(i, 1); fini(); avis(`${e.nom} : retiré`, () => { l.exos.splice(i, 0, e); fini(); }, 's'); };
     surOK = () => {
-      const id = $('#l-ex').value, m = tous.find(x => x.id === id), dit = t => void ($('#err').textContent = t), o = { id, nom: m.nom }; if (e?.leger) o.leger = true;
+      l = D.hist.find(x => x.id === l.id) || l; const id = $('#l-ex').value, m = tous.find(x => x.id === id), dit = t => void ($('#err').textContent = t), o = { id, nom: m.nom }; if (e?.leger) o.leger = true;
       if (l.exos.some((x, j) => j !== i && x.id === id)) return dit(m.nom + ' est déjà dans cette séance.');
       if (card) { o.minutes = Math.round(lire($('#l-min').value) || 0); if (!(o.minutes > 0 && o.minutes <= 300)) return dit('Indique une durée en minutes.'); }
       else {
@@ -477,37 +532,70 @@ const A = {
         for (let j = 0; j < r.length; j++) { if (!r[j].value.trim()) continue; const reps = lire(r[j].value), kg = k[j].value.trim() ? lire(k[j].value) : 0; if (reps == null || reps > 200 || kg == null || kg > 999) return dit('La série ' + (j + 1) + ' n’est pas valable.'); o.sets.push({ kg, reps: Math.round(reps) }); }
         if (!o.sets.length) return dit('Indique au moins une série.');
       }
+      // la charge corrigée avait changé le cran de la machine : on refait le calcul à partir d'avant
+      const av = D.hist.filter(x => x.date < l.date).flatMap(x => x.exos.filter(y => y.id === id && y.sets?.length && !y.leger));
+      if (o.leger && av[0] && C.maxKg(o) >= C.maxKg(av[0])) delete o.leger; // corrigée à une charge normale : elle compte
+      if (e?.cran && o.sets && id === e.id) {
+        const P = copie(prog()), ex = P.seances.flatMap(s => s.exos).find(x => x.id === id);
+        if (ex && av[0] && Math.abs(C.apprendrePas({ ...ex, pas: e.cran }, e, av[0], av) - ex.pas) < .01) { const pas = C.apprendrePas({ ...ex, pas: e.cran }, o, av[0], av); if (pas !== e.cran) o.cran = e.cran; ex.pas = pas; D.prog = P; D.sales.prog = Date.now(); }
+      }
       if (i < 0) { const c = l.exos.findIndex(x => !x.sets); l.exos.splice(c < 0 ? l.exos.length : c, 0, o); } else l.exos[i] = o; fini();
     };
   },
-  'suppr-log'() { const id = V.id; choix('Cette séance sera effacée pour de bon.', [['Supprimer', () => { D.hist = D.hist.filter(l => l.id !== id); if (D.aEnvoyer.includes(id)) D.aEnvoyer = D.aEnvoyer.filter(x => x !== id); D.aEffacer.push(id); sauver(); aller({ nom: 'histo' }, 'recule'); }, 1]]); },
+  'suppr-log'() {
+    const id = V.id, l = D.hist.find(x => x.id === id), { an, y = 0 } = V.de || {};
+    choix('Supprimer cette séance du bilan ?', [['Supprimer', () => {
+      D.hist = D.hist.filter(x => x.id !== id); D.aEnvoyer = D.aEnvoyer.filter(x => x !== id); D.aEffacer.push(id); sauver(); aller({ nom: 'histo', an }, 'recule'); scrollTo(0, y);
+      avis('Séance supprimée', () => { if (!D.hist.some(x => x.id === id)) D.hist = [...D.hist, l].sort((a, b) => a.date < b.date ? 1 : -1); D.aEffacer = D.aEffacer.filter(x => x !== id); D.aEnvoyer.push(id); sauver(); rafraichir(); }, 's');
+    }, 1]]);
+  },
   sauvegarde() {
-    const t = JSON.stringify({ serie: 1, prog: prog(), hist: D.hist, nut: { ...D.nut, jours: D.jours } }), f = new File([t], 'serie-' + new Date().toLocaleDateString('sv') + '.json', { type: 'application/json' });
+    const ec = entame(D.draft) ? D.draft : null, t = JSON.stringify({ serie: 1, v: 2, prog: prog(), hist: D.hist, nut: { ...D.nut, jours: D.jours }, bip: D.bip === true, ...(ec ? { draft: ec } : {}) }), f = new File([t], 'serie-' + new Date().toLocaleDateString('sv') + '.json', { type: 'application/json' });
     let partage = false; try { partage = !!navigator.canShare?.({ files: [f] }); } catch (e) {}
     const fait = m => { D.sauve = Date.now(); garder(); fermer(); rafraichir(); avis(m); };
     options = [['', async () => { try { await navigator.share({ files: [f] }); fait('Sauvegarde envoyée.'); } catch (e) { if (e.name !== 'AbortError') $('#err').textContent = 'Le partage n’a pas marché. Copie le texte à la place.'; } }],
       ['', async () => { try { await navigator.clipboard.writeText(t); fait('Copiée. Colle-la dans une note pour la garder.'); } catch (e) { $('#err').textContent = 'Touche le texte ci-dessous, puis choisis Copier.'; const z = $('#f-sauv'); z.hidden = false; z.value = t; z.addEventListener('focus', () => z.select()); } }]];
-    feuille(`<div class="ft"><button data-a="fermer">Annuler</button><b>Sauvegarde</b><span></span></div><p class="err" id="err"></p><p class="q">Tout est dedans : séances, programme, aliments, repas et journal.${D.sauve ? ' La dernière date du ' + date(D.sauve, { day: 'numeric', month: 'long' }) + '.' : ''}</p>
+    feuille(`<div class="ft"><button data-a="fermer">Annuler</button><b>Sauvegarde</b><span></span></div><p class="err" id="err"></p><p class="q">Tout est dedans : séances${ec ? ' (celle en cours aussi)' : ''}, programme, aliments, repas et journal.${D.sauve ? ' La dernière date du ' + date(D.sauve, { day: 'numeric', month: 'long' }) + '.' : ''}</p>
       <div class="grp">${partage ? '<button class="row act bleu" data-a="opt-reste" data-i="0">Enregistrer un fichier</button>' : ''}<button class="row act bleu" data-a="opt-reste" data-i="1">Copier en texte</button><button class="row act bleu" data-a="restaurer">Restaurer une sauvegarde</button></div><textarea id="f-sauv" readonly hidden></textarea>`);
   },
   'opt-reste': b => options[+b.dataset.i][1](),
+  // une copie bien plus fournie que ce qu'il y a à l'écran est restée sur le téléphone : on peut la reprendre, elle s'ajoute
+  'reprendre-copie'() {
+    // ce qui est à l'écran l'emporte ; la copie ne fait que compléter
+    const c = reparer(lireCle(CLE + '.avant')).d, { jours, ...f } = Nutri.fusion({ ...(c.nut || { foods: [], repas: [], ordre: [] }), jours: c.jours }, { ...D.nut, jours: D.jours }); for (const k in D.jours) jours[k].obj = D.jours[k].obj;
+    if (c.nut && JSON.stringify(D.nut.obj) === JSON.stringify(Nutri.DEPART.obj)) f.obj = c.nut.obj;
+    D.hist = [...D.hist, ...c.hist.filter(l => !D.hist.some(x => x.id === l.id))].sort((a, b) => a.date < b.date ? 1 : -1); D.nut = f; D.jours = jours; D.prog ||= c.prog; if (garder()) try { localStorage.removeItem(CLE + '.avant'); } catch (e) {} V.an = 0; fermer(); rafraichir(); avis('Copie reprise.');
+  },
   restaurer() {
+    let c = null; try { c = reparer(lireCle(CLE + '.avant') || {}).d; } catch (e) {} if (!c || poids(c) <= poids(D)) c = null;
     feuille(`<div class="ft"><button data-a="fermer">Annuler</button><b>Restaurer</b><button data-a="enreg">OK</button></div><p class="err" id="err"></p><p class="q">Choisis ton fichier ou colle ton texte. Séances et repas notés sont ajoutés ; programme, aliments et objectifs sont remplacés.</p>
-      <div class="grp"><label class="row act bleu"><span>Choisir un fichier</span><input type="file" id="f-fich" accept=".json,application/json,text/plain" class="cache"></label></div><textarea id="f-rest" aria-label="Sauvegarde" placeholder="Ou colle le texte ici" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>`, 'haut');
+      <div class="grp"><label class="row act bleu"><span>Choisir un fichier</span><input type="file" id="f-fich" accept=".json,application/json,text/plain" class="cache"></label></div><textarea id="f-rest" aria-label="Sauvegarde" placeholder="Ou colle le texte ici" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>${c ? `<div class="grp"><button class="row act bleu" data-a="reprendre-copie">Reprendre la copie restée sur le téléphone (${c.hist.length} ${c.hist.length > 1 ? 'séances' : 'séance'})</button></div>` : ''}`, 'haut');
     $('#f-fich').addEventListener('change', async e => { const f = e.target.files[0]; if (f) { $('#f-rest').value = await f.text(); surOK?.(); } });
     surOK = () => {
       const t = $('#f-rest').value.trim(), r = C.lireSauvegarde(t); if (!r) return void ($('#err').textContent = 'Ce n’est pas une sauvegarde de Série, ou elle est incomplète.');
-      const neuves = r.hist.filter(l => !(Date.parse(l.date) < ESSAIS) && !D.hist.some(x => x.id === l.id)), n = Nutri.lire(JSON.parse(t).nut);
+      const inconnues = r.hist.filter(l => !D.hist.some(x => x.id === l.id)), neuves = r.v >= 2 ? inconnues : inconnues.filter(l => !(Date.parse(l.date) < ESSAIS)), n = Nutri.lire(JSON.parse(t).nut), nb = (k, s) => k + ' ' + (k > 1 ? s + 's' : s);
       D.hist = [...D.hist, ...neuves].sort((a, b) => a.date < b.date ? 1 : -1); D.aEnvoyer.push(...neuves.map(l => l.id));
       if (r.prog) { if (r.prog.v < 2) D.vProg = 1; D.prog = r.prog; if (!entame(D.draft)) D.draft = null; D.sales.prog = Date.now(); }
+      if (r.bip) D.bip = true;
+      if (r.draft && !entame(D.draft) && entame(r.draft) && !D.hist.some(l => l.date === new Date(r.draft.debut).toISOString())) { D.draft = { ...vierge(r.draft.sid), ...r.draft }; D.sales.draft = Date.now(); } // la séance en cours revient aussi, sauf si elle a été finie depuis
       if (n) { const { jours, ...f } = Nutri.fusion({ ...D.nut, jours: D.jours }, n); D.nut = f; D.jours = jours; }
-      majProgramme(); sauver(); fermer(); rafraichir(); avis('Sauvegarde restaurée.');
+      majProgramme(); V.an = 0; sauver(); fermer(); rafraichir(); // le bilan se rouvre sur l'année qui a des séances
+      avis(['Sauvegarde restaurée', neuves.length ? nb(neuves.length, 'séance') + (neuves.length > 1 ? ' ajoutées' : ' ajoutée') : 'séances déjà là', inconnues.length > neuves.length && nb(inconnues.length - neuves.length, 'essai') + ' d’avant le 28 décembre 2026 laissé' + (inconnues.length - neuves.length > 1 ? 's' : ''), r.perdues && nb(r.perdues, 'illisible')].filter(Boolean).join(', ') + '.');
     };
   },
   annuler() { const f = avisAnnuler; avisAnnuler = null; $('#avis').hidden = true; f?.(); },
-  opt: b => { const f = options[+b.dataset.i][1]; fermer(); f(); }, fermer, enreg: () => surOK?.()
+  opt: b => { const f = options[+b.dataset.i][1]; fermer(); f(); }, fermer: () => fermer(), enreg: () => surOK?.()
 };
-document.addEventListener('click', e => { reveiller(); if (e.target.id === 'feuille') return fermer(); const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b); });
+document.addEventListener('click', e => {
+  reveiller(); const doigt = e.isTrusted && e.detail > 0;
+  if (e.target.id === 'feuille') { // à côté de la feuille : elle se ferme, sauf si on y a écrit quelque chose
+    if (doigt && ilYA(tFeuille) < 400) return; if (!saisi) return fermer(); const a = document.activeElement; if (a?.closest?.('#feuille') && a.matches('input,textarea')) return a.blur(); return avis('Touche Annuler ou OK pour fermer.');
+  }
+  const b = e.target.closest('[data-a]'); if (!b || doigt && tropTot(b)) return;
+  if (document.activeElement?.closest?.('main')) fermeClavier(); // le clavier encore ouvert empêcherait l'écran de suivre
+  if (/^(r-prendre|r-oter|n-seg|figure|log-serie)$/.test(b.dataset.a)) saisi = true; A[b.dataset.a](b); if (LISTE.test(b.dataset.a)) { tListe = performance.now(); iListe = b.dataset.i; }
+});
+document.addEventListener('input', e => { if (e.target.closest?.('#feuille') && e.target.id !== 'n-rech') saisi = true; });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') fermer(); if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.target.blur(); if (surOK) surOK(); } });
 
 // Plus et moins : un appui = un cran, appui long = défilement.
@@ -523,27 +611,37 @@ document.addEventListener('pointerdown', e => { const b = e.target.closest('.btn
 let rep = null;
 function cran(b) { const f = b.dataset.f, ex = exoCourant(), i = $('#v-' + f); i.value = fmt(poser(f, (lire(i.value) ?? 0) + b.dataset.pas * (f === 'kg' ? ex.pas : 1))); }
 const stop = () => { clearTimeout(rep); rep = null; };
-document.addEventListener('pointerdown', e => { const b = e.target.closest('[data-pas]'); if (!b || e.button) return; document.activeElement?.blur?.(); cran(b); const t = () => { cran(b); rep = setTimeout(t, 110); }; stop(); rep = setTimeout(t, 450); });
+document.addEventListener('pointerdown', e => { const b = e.target.closest('[data-pas]'); if (!b || e.button || ilYA(tEcran) < 300) return; document.activeElement?.blur?.(); cran(b); const t = () => { cran(b); rep = setTimeout(t, 110); }; stop(); rep = setTimeout(t, 450); });
 ['pointerup', 'pointercancel', 'scroll', 'blur'].forEach(n => addEventListener(n, stop, true));
 document.addEventListener('contextmenu', e => { if (e.target.closest('[data-pas]')) e.preventDefault(); });
 document.addEventListener('click', e => { const b = e.target.closest('[data-pas]'); if (b && !e.detail) cran(b); }); // clavier
 document.addEventListener('focusin', e => { if (e.target.matches('main input')) setTimeout(() => e.target.select(), 0); });
 document.addEventListener('input', e => { const f = e.target.dataset?.f, v = lire(e.target.value); if (f && v != null) poser(f, v); });
-document.addEventListener('focusout', e => { const f = e.target.dataset?.f; if (f && e.target.isConnected && D.draft && V.nom === 'exo') { const ex = exoCourant(); e.target.value = fmt(f === 'min' ? D.draft.min[ex.id] ?? ex.minutes : valeur(ex)[f]); } });
+document.addEventListener('focusout', e => { if (enRetard) setTimeout(() => { if (enRetard) { rafraichir(); battre(); } }, 350); const f = e.target.dataset?.f; // le repos a pu finir pendant la frappe
+  if (f && e.target.isConnected && D.draft && V.nom === 'exo') { const ex = exoCourant(); e.target.value = fmt(f === 'min' ? D.draft.min[ex.id] ?? ex.minutes : valeur(ex)[f]); } });
 
 /* ---------- nutrition ---------- */
 const NUT = ['nutrition', 'jour', 'jours', 'liste'];
-const NV = NutritionVues({ D, $, esc, lire, I, nav, bas, feuille, fermer, choix, champ, aller, rafraichir, garder, coche, avis, date, Maj, V: () => V, A: () => A, surOK: f => surOK = f });
+const NV = NutritionVues({ D, $, esc, lire, I, nav, bas, feuille, fermer, choix, champ, aller, rafraichir, garder, coche, avis, date, Maj, ilYA, V: () => V, A: () => A, surOK: f => surOK = f });
 Object.assign(VUES, NV.VUES); Object.assign(A, NV.A);
 // Le clavier de l'iPhone recouvre le bas de l'écran : les feuilles s'arrêtent au-dessus.
 if (window.visualViewport) { const v = visualViewport, m = () => document.documentElement.style.setProperty('--clavier', Math.max(0, Math.round(innerHeight - v.height)) + 'px'); v.addEventListener('resize', m); m(); }
 
-const G = Gestes({ $, A, fermer, allerOnglet: i => A.onglet({ dataset: { v: i ? 'nutrition' : 'accueil' } }),
-  retablir() { const v = V, e = D.draft?.exo; return () => { V = v; if (D.draft && e) { D.draft.exo = e; sauver('draft'); } rafraichir(); battre(); veille(); }; } });
+const G = Gestes({ $, A, fermer, retenir: () => { if (!saisi) return false; if (/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) document.activeElement.blur(); avis('Touche Annuler ou OK pour fermer.'); return true; }, allerOnglet: i => A.onglet({ dataset: { v: i ? 'nutrition' : 'accueil' } }),
+  retablir() { const v = V, e = D.draft?.exo; return () => { V = v; if (D.draft && e) { D.draft.exo = e; sauver('draft'); } rafraichir(); tBas = -1e9; battre(); veille(); }; } }); // retour annulé : c'est le même écran, ses boutons répondent tout de suite
 
 /* ---------- départ : si une séance est en cours, on rouvre pile au bon endroit ---------- */
 majProgramme();
 const d0 = D.draft;
 if (d0 && d0.exo && Date.now() - d0.vu < 3 * HEURE && seance(d0.sid)?.exos.some(e => e.id === d0.exo)) V = { nom: 'exo', sid: d0.sid, id: d0.exo };
-arrive($('#vue')); rafraichir(); battre(); setInterval(battre, 250); brancher(); Lumiere.demarrer();
+// Si rien ne s'affiche malgré tout, on ne laisse jamais un écran vide : de quoi copier les données et repartir.
+function depart() {
+  const essais = [() => { }, () => { V = { nom: 'accueil' }; }]; for (const f of essais) try { f(); rafraichir(); return true; } catch (e) { console.error(e); }
+  let brut = '', copie = ''; try { brut = localStorage.getItem(CLE) || ''; copie = localStorage.getItem(CLE + '.secours') || ''; } catch (e) {}
+  $('#vue').innerHTML = `<div class="tete"><h1>Oups</h1></div><p class="rien">Série n’arrive pas à afficher tes données. Elles sont toujours sur ton téléphone : copie-les d’abord.</p><div class="grp"><button class="row act bleu" id="u-copie">Copier mes données</button>${copie ? '<button class="row act bleu" id="u-hier">Reprendre la dernière copie</button>' : ''}<button class="row act bleu" id="u-encore">Réessayer</button></div><textarea id="u-texte" readonly hidden></textarea>`;
+  $('#u-copie').onclick = async () => { try { await navigator.clipboard.writeText(brut); avis('Copiées. Colle-les dans une note.'); } catch (e) { const z = $('#u-texte'); z.hidden = false; z.value = brut; z.select(); } };
+  $('#u-encore').onclick = () => location.reload(); if (copie) $('#u-hier').onclick = () => { try { localStorage.setItem(CLE + '.abime', brut); localStorage.setItem(CLE, copie); } catch (e) {} location.reload(); };
+  return false;
+}
+arrive($('#vue')); if (depart()) { battre(); setInterval(battre, 250); brancher(); Lumiere.demarrer(); if (message) setTimeout(() => avis(message), 900); }
 }

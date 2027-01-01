@@ -92,6 +92,14 @@ const Nutri = (() => {
     for (const [k, j] of Object.entries(s.jours)) jours[k] = jours[k] ? { obj: jours[k].obj, e: [...jours[k].e, ...j.e.filter(x => !jours[k].e.some(y => y.id === x.id))].sort((a, b) => (a.at || 0) - (b.at || 0)) } : j;
     return { obj: s.obj || ici.obj, ordre: [...new Set([...(s.ordre || []), ...(ici.ordre || [])])], foods: par(ici.foods, s.foods), repas: par(ici.repas, s.repas), jours };
   }
-  return { UNITES, ETATS, DEPART, pour, total, nK, nP, nQ, quantite, bilan, cle, deCle, ligne, deRepas, recentes, favoris, deplacer, simple, refus, doute, lire, fusion };
+  // Le journal gardé par le téléphone : une ligne ou une fiche abîmée est écartée, le reste ne bouge pas.
+  function sain(nut, jours, perdus = [], touches = new Set()) {
+    const objet = x => !!x && typeof x === 'object' && !Array.isArray(x), nb = x => typeof x === 'number' && isFinite(x), trie = (l, f, nom) => (Array.isArray(l) ? l : (l !== undefined && perdus.push(nom), [])).filter(x => { const b = f(x); if (!b) perdus.push(nom); return b; });
+    const val = a => objet(a) && typeof a.nom === 'string' && nb(a.kcal) && nb(a.prot) && nb(a.ref) && a.ref > 0 && a.unite in UNITES, but = o => objet(o) && nb(o.kcal) && o.kcal > 0 && nb(o.pmin) && o.pmin > 0 && nb(o.pmax);
+    let n = null; if (nut != null) { if (!objet(nut)) perdus.push('aliments'); else { n = { ...nut, obj: but(nut.obj) ? nut.obj : (perdus.push('objectifs'), { ...DEPART.obj }), foods: trie(nut.foods, f => val(f) && typeof f.id === 'string', 'aliment'), repas: trie(nut.repas, r => objet(r) && typeof r.id === 'string' && typeof r.nom === 'string' && Array.isArray(r.items), 'repas'), ordre: Array.isArray(nut.ordre) ? nut.ordre : [] }; n.repas = n.repas.map(r => r.items.every(i => val(i) && nb(i.q)) ? r : { ...r, items: trie(r.items, i => val(i) && nb(i.q), 'ingrédient') }); } }
+    const j = {}; if (jours != null && !objet(jours)) perdus.push('journal'); else for (const [k, x] of Object.entries(jours || {})) { if (!objet(x) || !Array.isArray(x.e)) { perdus.push('jour'); touches.add(k); continue; } const e = x.e.every(l => val(l) && nb(l.q)) ? x.e : (touches.add(k), trie)(x.e, l => val(l) && nb(l.q), 'ligne'); if (e.length) j[k] = { ...x, e, obj: but(x.obj) ? x.obj : { ...(n?.obj || DEPART.obj) } }; }
+    return { nut: n, jours: j };
+  }
+  return { sain, UNITES, ETATS, DEPART, pour, total, nK, nP, nQ, quantite, bilan, cle, deCle, ligne, deRepas, recentes, favoris, deplacer, simple, refus, doute, lire, fusion };
 })();
 if (typeof module !== 'undefined') module.exports = Nutri;

@@ -1,10 +1,10 @@
 // Nutrition : les écrans et les gestes. app.js fournit ses outils (x) et branche ce qui est rendu ici sur ses propres vues.
 const NutritionVues = x => {
-  const N = Nutri, { D, $, esc, lire, I, nav, bas, feuille, fermer, choix, champ, aller, rafraichir, garder, coche, avis, date, Maj } = x;
+  const N = Nutri, { D, $, esc, lire, I, nav, bas, feuille, fermer, choix, champ, aller, rafraichir, garder, coche, avis, date, Maj, ilYA } = x;
   let num = 0; const neufId = () => 'n' + Date.now().toString(36) + (num++).toString(36);
   const auj = () => N.cle(Date.now()), cible = () => x.V().nom === 'jour' ? x.V().jour : auj();
-  const lignes = k => D.jours[k]?.e || [], objDe = k => k === auj() ? D.nut.obj : D.jours[k]?.obj || D.nut.obj, food = id => D.nut.foods.find(f => f.id === id);
-  function ecrire(k, l) { if (l.length) D.jours[k] = { obj: { ...objDe(k) }, e: l }; else delete D.jours[k]; garder(); }
+  const lignes = k => D.jours[k]?.e || [], buts = {}, objDe = k => k === auj() ? D.nut.obj : D.jours[k]?.obj || buts[k] || D.nut.obj, food = id => D.nut.foods.find(f => f.id === id);
+  function ecrire(k, l) { if (l.length) D.jours[k] = { obj: { ...objDe(k) }, e: l }; else { if (D.jours[k]?.obj) buts[k] = D.jours[k].obj; delete D.jours[k]; } garder(); } // un jour vidé puis « Annuler » retrouve son objectif
   const heure = t => { const d = new Date(t); return d.getHours() + ' h ' + String(d.getMinutes()).padStart(2, '0'); };
   const nomJour = k => { const n = Math.round((N.deCle(auj()) - N.deCle(k)) / 864e5); return n === 0 ? 'Aujourd’hui' : n === 1 ? 'Hier' : Maj(date(N.deCle(k), { weekday: 'long', day: 'numeric', month: 'long' })); };
   const cru = e => e.etat ? `<em class="cru">pesé ${e.etat}</em>` : '';
@@ -73,7 +73,7 @@ const NutritionVues = x => {
   /* ---------- quantité : le seul écran entre toi et l'ajout ---------- */
   let Q = null; // { a: aliment ou ligne, k: jour, e: ligne à modifier }
   function ouvrirQte(a, e) {
-    const k = cible(), rec = N.recentes(D.jours, e ? e.aid : a.id, a.unite), g = a.unite === 'g', q = e ? e.q : rec[0] || a.ref; Q = { a, k, e };
+    const k = cible(), rec = N.recentes(D.jours, e ? e.aid : a.id, a.unite), g = a.unite === 'g', q = e ? e.q : rec[0] || a.ref; Q = { a, k, e, direct: k === auj() };
     const u = g ? 'Poids' + (a.etat ? ' ' + a.etat : '') + ', en grammes' : 'Nombre de ' + N.UNITES[a.unite][1] + (a.etat ? ', ' + a.etat : '');
     feuille(`<div class="ft"><button data-a="fermer">Annuler</button><b>${esc(a.nom)}</b>${e ? '<button class="rouge" data-a="n-oter">Supprimer</button>' : '<span></span>'}</div><p class="err" id="err"></p>
       <div class="qte"><label for="n-q">${u}</label><div class="nq"><button data-a="n-pas" data-d="-1" aria-label="Moins">${I.moins}</button><input id="n-q" inputmode="decimal" value="${N.nQ(q)}" autocomplete="off" enterkeyhint="done"><button data-a="n-pas" data-d="1" aria-label="Plus">${I.plus}</button></div>
@@ -87,8 +87,10 @@ const NutritionVues = x => {
     const t = N.total(lignes(Q.k).filter(l => l !== Q.e)), b = N.bilan({ kcal: t.kcal + v.kcal, prot: t.prot + v.prot }, objDe(Q.k));
     $('#n-apres').textContent = q ? b.tropK ? `Ensuite : ${N.nK(-b.resteK)} kcal de trop, ` + (b.protOk ? 'protéines atteintes.' : N.nP(b.resteP) + ' g à manger.') : `Il restera ${N.nK(b.resteK)} kcal` + (b.protOk ? ', protéines atteintes.' : ` et ${N.nP(b.resteP)} g.`) : ''; $('#err').textContent = '';
   }
+  // ouverte hier soir et validée ce matin : ça compte pour aujourd'hui
+  const leJour = () => Q.direct && !Q.e ? auj() : Q.k;
   function validerQte() {
-    const q = saisie(), { a, k, e } = Q; if (!q) return void ($('#err').textContent = 'Tape une quantité entre 0 et ' + (a.unite === 'g' ? '5000 g.' : '100.'));
+    const q = saisie(), { a, e } = Q, k = leJour(); if (!q) return void ($('#err').textContent = 'Tape une quantité entre 0 et ' + (a.unite === 'g' ? '5000 g.' : '100.'));
     if (e) ecrire(k, lignes(k).map(l => l.id === e.id ? { ...l, q } : l)); else ajouter(k, [N.ligne(a, q, k === auj() ? Date.now() : null, neufId())], a.nom);
     fermer(); rafraichir();
   }
@@ -106,12 +108,12 @@ const NutritionVues = x => {
   function uneFois(e, nom) {
     const k = cible();
     feuille(`<div class="ft"><button data-a="fermer">Annuler</button><b>Une seule fois</b>${e ? '<button class="rouge" data-a="n-oter">Supprimer</button>' : '<span></span>'}</div><p class="err" id="err"></p><div class="grp">${champ('f-nom', 'Nom', e?.nom || nom || '')}${champ('f-kc', 'Calories, kcal', e ? N.nQ(e.kcal) : '', 'decimal')}${champ('f-pr', 'Protéines, g', e ? N.nQ(e.prot) : '', 'decimal')}</div>${e ? '<div class="grp"><button class="row act bleu" data-a="n-garder">Garder dans mes aliments</button></div>' : ''}<button class="btn" data-a="enreg">${e ? 'Enregistrer' : 'Ajouter'}</button>`, 'haut');
-    Q = { a: e, k, e }; $('#f-pr').placeholder = '0'; $(nom || e ? '#f-kc' : '#f-nom').focus({ preventScroll: true }); let su = '';
+    Q = { a: e, k, e, direct: k === auj() }; $('#f-pr').placeholder = '0'; $(nom || e ? '#f-kc' : '#f-nom').focus({ preventScroll: true }); let su = '';
     x.surOK(() => {
       const a = { nom: $('#f-nom').value.trim().slice(0, 80), kcal: lire($('#f-kc').value), prot: $('#f-pr').value.trim() ? lire($('#f-pr').value) : 0, ref: 1, unite: 'portion', etat: '' }, dit = t => void ($('#err').textContent = t);
       if (!a.nom) return dit('Donne un nom.'); if (a.kcal == null || a.kcal > 9999) return dit('Indique les calories.'); if (a.prot == null || a.prot > 999) return dit('Les protéines ne sont pas un nombre valable.');
       const d = N.doute(a), sig = a.kcal + '/' + a.prot; if (d && su !== sig) { su = sig; return dit(d + ' Vérifie, ou valide encore une fois pour garder.'); }
-      if (e) ecrire(k, lignes(k).map(l => l.id === e.id ? { ...l, ...a } : l)); else ajouter(k, [{ id: neufId(), at: k === auj() ? Date.now() : null, aid: '', ...a, q: 1 }], a.nom);
+      if (e) ecrire(k, lignes(k).map(l => l.id === e.id ? { ...l, ...a } : l)); else ajouter(leJour(), [{ id: neufId(), at: leJour() === auj() ? Date.now() : null, aid: '', ...a, q: 1 }], a.nom);
       fermer(); rafraichir();
     });
   }
@@ -173,10 +175,10 @@ const NutritionVues = x => {
   // Favoris, suppressions : toujours annulables.
   const quel = b => b.dataset.t === 'repas' ? D.nut.repas.find(r => r.id === b.dataset.i) : food(b.dataset.i), estRepas = a => D.nut.repas.includes(a);
   function favori(a, oui) { a.fav = oui; const o = N.favoris(D.nut).map(i => i.x.id).filter(i => i !== a.id); D.nut.ordre = oui ? [...o, a.id] : o; garder(); rafraichir(); }
-  function retirer(a) { const o = [...D.nut.ordre]; favori(a, false); avis(a.nom + ' : retiré des favoris', () => { a.fav = true; D.nut.ordre = o; garder(); rafraichir(); }); }
+  function retirer(a) { const o = [...D.nut.ordre]; favori(a, false); avis(a.nom + ' : retiré des favoris', () => { a.fav = true; D.nut.ordre = o; garder(); rafraichir(); }, 'f'); }
   function supprimer(a) {
     const l = estRepas(a) ? 'repas' : 'foods', i = D.nut[l].indexOf(a), o = [...D.nut.ordre];
-    D.nut[l].splice(i, 1); D.nut.ordre = o.filter(y => y !== a.id); garder(); fermer(); rafraichir(); avis(a.nom + ' : supprimé', () => { D.nut[l].splice(i, 0, a); D.nut.ordre = o; garder(); rafraichir(); });
+    D.nut[l].splice(i, 1); D.nut.ordre = o.filter(y => y !== a.id); garder(); fermer(); rafraichir(); avis(a.nom + ' : supprimé', () => { D.nut[l].splice(i, 0, a); D.nut.ordre = o; garder(); rafraichir(); }, 's');
   }
 
   const A = {
@@ -184,7 +186,7 @@ const NutritionVues = x => {
     'n-ligne': b => { const e = lignes(cible()).find(l => l.id === b.dataset.i); if (e) une(e) ? uneFois(e) : ouvrirQte(e, e); },
     'n-pas': b => { const i = $('#n-q'), g = Q.a.unite === 'g', v = lire(i.value) || 0, d = +b.dataset.d, n = g ? v + d * 10 : d < 0 && v <= 1 ? .5 : v < 1 && d > 0 ? 1 : v + d; i.value = N.nQ(Math.max(g ? 1 : .5, n)); calculer(); },
     'n-puce': b => { $('#n-q').value = N.nQ(+b.dataset.q); calculer(); },
-    'n-oter': () => { const { k, e } = Q, avant = lignes(k); ecrire(k, avant.filter(l => l.id !== e.id)); fermer(); rafraichir(); avis(`${e.nom} : supprimé`, () => { ecrire(k, [...lignes(k), e].sort((a, b) => (a.at || 0) - (b.at || 0))); rafraichir(); }); },
+    'n-oter': () => { const { k, e } = Q, avant = lignes(k); ecrire(k, avant.filter(l => l.id !== e.id)); fermer(); rafraichir(); avis(`${e.nom} : supprimé`, () => { ecrire(k, [...lignes(k), e].sort((a, b) => (a.at || 0) - (b.at || 0))); rafraichir(); }, 's'); },
     'n-oter-ligne': b => { const e = lignes(cible()).find(l => l.id === b.dataset.i); if (e) { Q = { k: cible(), e }; A['n-oter'](); } },
     'n-choisir': choisir, 'n-objectifs': objectifs, 'n-repas-neuf': repasNeuf, 'n-repas-creer': () => composer(null),
     'n-une': () => uneFois(null, $('#n-rech')?.value.trim()), 'n-creer': () => fiche(null, $('#n-rech')?.value.trim(), true),
@@ -206,12 +208,12 @@ const NutritionVues = x => {
     },
     'n-fav': b => { const a = quel(b), oui = b.getAttribute('aria-pressed') !== 'true'; if (a) oui ? favori(a, true) : retirer(a); },
     'n-repas-oter': () => supprimer(D.nut.repas.find(y => y.id === R.id)),
-    'n-repas-mettre': b => { if (Date.now() - der < 600) return; der = Date.now(); const r = D.nut.repas.find(y => y.id === b.dataset.i), k = cible(), t = k === auj() ? Date.now() : null; ajouter(k, N.deRepas(r, D.nut.foods).map(i => ({ id: neufId(), at: t, ...i })), r.nom); fermer(); rafraichir(); },
+    'n-repas-mettre': b => { if (ilYA(der) < 600) return; der = performance.now(); const r = D.nut.repas.find(y => y.id === b.dataset.i), k = cible(), t = k === auj() ? Date.now() : null; ajouter(k, N.deRepas(r, D.nut.foods).map(i => ({ id: neufId(), at: t, ...i })), r.nom); fermer(); rafraichir(); },
     'n-reprendre': () => { const l = lignes(x.V().jour).map(e => ({ ...e, id: neufId(), at: Date.now() })); aller({ nom: 'nutrition' }, 'recule'); ajouter(auj(), l, 'Journée reprise'); rafraichir(); scrollTo(0, 0); },
     'n-jours': () => aller({ nom: 'jours' }, 'avance'), 'n-jour': b => aller({ nom: 'jour', jour: b.dataset.j }, 'avance'),
     'n-menu': () => choix('', [['Objectifs', objectifs], ['Mes aliments et repas', () => aller({ nom: 'liste', o: 'fav' }, 'avance')], ['Sauvegarde', () => x.A().sauvegarde()]])
   };
-  let der = 0; // un double appui n'ajoute pas deux repas
+  let der = -1e9; // un double appui n'ajoute pas deux repas
   const presse = (g, v) => document.querySelectorAll(`[data-g="${g}"]`).forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v));
   document.addEventListener('input', e => {
     if (e.target.id === 'n-q') calculer();
@@ -220,6 +222,5 @@ const NutritionVues = x => {
   });
   document.addEventListener('change', e => { if (e.target.id === 'n-date' && e.target.value) { const k = e.target.value; e.target.blur(); if (k === auj()) aller({ nom: 'nutrition' }, 'recule'); else if (k < auj()) aller({ nom: 'jour', jour: k }, 'avance'); } });
   document.addEventListener('focusin', e => { if (e.target.id === 'n-q') setTimeout(() => e.target.select(), 0); });
-  let affiche = auj(); document.addEventListener('visibilitychange', () => { if (!document.hidden && affiche !== auj()) { affiche = auj(); if (x.V().nom === 'nutrition' && $('#feuille').hidden) rafraichir(); } });
   return { VUES, A, apres };
 };

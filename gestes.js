@@ -17,8 +17,11 @@ const Gestes = x => {
     m.classList.remove('avance', 'recule', 'fondu', 'arrive'); g.append(m); const y = scrollY; document.body.append(g); g.scrollTop = y; return fant = g;
   }
   // Changement d'écran : l'ancien et le nouveau bougent ensemble, comme sur iOS.
-  let muet = false;
+  let muet = false, attente = null; // attente : ce qui reste à faire quand le doigt vient de lâcher un retour
+  // un geste interrompu ne doit jamais laisser l'écran de travers : changer d'écran remet tout droit
+  function droit() { attente?.(); const v = $('#vue'); v.style.transform = v.style.clipPath = ''; ['#bas', '#onglets', '#ajout'].forEach(s => { $(s).style.opacity = ''; }); document.querySelectorAll('.fantome.suivi').forEach(f => f.remove()); if (fant && !fant.isConnected) fant = null; }
   function depart(sens, dir) {
+    if (!muet) droit();
     if (muet || calme.matches || !sens) return; const g = fantome(sens); document.documentElement.style.setProperty('--dir', dir || 1);
     setTimeout(() => { g.remove(); if (fant === g) fant = null; }, 560);
   }
@@ -52,8 +55,12 @@ const Gestes = x => {
 
   /* ---------- toucher : un seul endroit décide quel geste commence ---------- */
   let g = null;
+  // L'écran change pendant le geste : l'élément touché quitte la page, et la suite de ses touchers avec lui. On les écoute donc aussi sur lui, tant qu'il est dehors.
+  const SUITE = ['touchmove', 'touchend', 'touchcancel'];
+  function suivre(c) { const f = e => { if (!c.isConnected) (e.type === 'touchmove' ? bouger : fin)(e); if (e.type !== 'touchmove') SUITE.forEach(n => c.removeEventListener(n, f)); }; SUITE.forEach(n => c.addEventListener(n, f, { passive: false })); }
   const vitesse = () => { const l = g.pts, a = l.find(p => l.at(-1).t - p.t < 90) || l[0], z = l.at(-1), dt = z.t - a.t || 1; return { x: (z.x - a.x) / dt, y: (z.y - a.y) / dt }; };
   document.addEventListener('touchstart', e => {
+    suivre(e.target); if (attente && e.touches[0].clientX < 28) attente(); // un retour raté puis refait aussitôt : on part du bon écran
     if (e.touches.length > 1) { if (g?.fin) g.fin(false); g = null; return; }
     const t = e.touches[0], c = e.target, f = $('#feuille'); g = { x: t.clientX, y: t.clientY, dx: 0, dy: 0, pts: [{ x: t.clientX, y: t.clientY, t: e.timeStamp }], sorte: null };
     if (ouverte && !ouverte.contains(c)) { refermer(); }
@@ -61,14 +68,15 @@ const Gestes = x => {
     else if (t.clientX < 28 && $('#vue .nav [data-a=retour]')) g.bord = true;
     if (!g.bord) { const l = c.closest('.glisse'); if (l && !c.closest('.poignee,.sup')) g.ligne = l; }
   }, { passive: true });
-  document.addEventListener('touchmove', e => {
+  const bouger = e => {
     if (!g || g.sorte === 'non') return; const t = e.touches[0]; g.dx = t.clientX - g.x; g.dy = t.clientY - g.y; g.pts.push({ x: t.clientX, y: t.clientY, t: e.timeStamp }); if (g.pts.length > 12) g.pts.shift();
     if (!g.sorte) {
       const ax = Math.abs(g.dx), ay = Math.abs(g.dy); if (Math.max(ax, ay) < 9) return;
       if (g.bord && g.dx > 0 && ax > ay) commencerRetour(); else if (g.ligne && ax > ay * 1.2 && (g.dx < 0 || g.ligne === ouverte)) commencerLigne(); else if (g.feuille && ay > ax && tirable()) commencerFeuille(); else { g.sorte = 'non'; return; }
     }
     if (e.cancelable) e.preventDefault(); g.suit();
-  }, { passive: false });
+  };
+  document.addEventListener('touchmove', bouger, { passive: false });
   const fin = e => { if (g?.sorte && g.sorte !== 'non') { g.fin(e.type === 'touchend'); if (e.type === 'touchend') avaler(); } g = null; };
   document.addEventListener('touchend', fin); document.addEventListener('touchcancel', fin);
 
@@ -78,17 +86,18 @@ const Gestes = x => {
   function commencerFeuille() {
     const d = g.feuille, f = $('#feuille'), s = haut() ? -1 : 1, moi = g; g.sorte = 'feuille'; d.style.animation = 'none'; d.style.transition = '';
     g.suit = () => { const y = g.dy * s; moi.y2 = y > 0 ? y : -Math.sqrt(-y) * 2; d.style.transform = `translateY(${moi.y2 * s}px)`; f.style.background = `rgb(10 12 26/${.28 * (1 - borne(y / 320, 0, 1))})`; };
-    g.fin = ok => { const v = vitesse().y * s; if (ok && (moi.y2 > 110 || (v > .5 && moi.y2 > 16))) { x.fermer(moi.y2 * s); f.style.background = ''; } else { d.style.transition = 'transform .45s var(--doux)'; d.style.transform = ''; f.style.background = ''; } };
+    g.fin = ok => { const v = vitesse().y * s; if (ok && (moi.y2 > 110 || (v > .5 && moi.y2 > 16)) && !x.retenir()) { x.fermer(moi.y2 * s); f.style.background = ''; } else { d.style.transition = 'transform .45s var(--doux)'; d.style.transform = ''; f.style.background = ''; } };
   }
   /* bord gauche : l'écran suit le doigt et découvre le précédent */
   function commencerRetour() {
     const moi = g, y = scrollY, retablir = x.retablir(), an = !calme.matches; g.sorte = 'retour'; const f = an ? fantome('suivi').firstElementChild : null, vue = $('#vue'), barres = ['#bas', '#onglets', '#ajout'].map($);
-    muet = true; A.retour(); muet = false; vue.classList.remove('avance', 'recule', 'fondu', 'arrive');
+    muet = true; try { A.retour(); } finally { muet = false; } vue.classList.remove('avance', 'recule', 'fondu', 'arrive');
     const pose = p => { if (!an) return; f.style.transform = `translateX(${p * 100}%)`; vue.style.transform = `translateX(${-28 * (1 - p)}%)`; vue.style.clipPath = `inset(-60px ${72 * (1 - p)}% -60px -60px)`; barres.forEach(e => { e.style.opacity = p; }); };
     moi.p = 0; g.suit = () => { moi.p = borne((moi.dx - 9) / W(), 0, 1); pose(moi.p); };
     g.fin = ok => {
       const va = ok && (moi.p > .36 || (vitesse().x > .4 && moi.p > .04)), d = moi.p, a = va ? 1 : 0, t0 = performance.now(), ms = an ? 260 : 0;
-      (function pas(t) { const k = ms ? Math.min(1, (t - t0) / ms) : 1, q = 1 - (1 - k) ** 3; pose(d + (a - d) * q); if (k < 1) return requestAnimationFrame(pas); fant?.remove(); fant = null; vue.style.transform = vue.style.clipPath = ''; barres.forEach(e => { e.style.opacity = ''; }); if (!va) { retablir(); scrollTo(0, y); } })(t0);
+      let fait = false; const clore = attente = () => { if (fait) return; fait = true; attente = null; fant?.remove(); fant = null; vue.style.transform = vue.style.clipPath = ''; barres.forEach(e => { e.style.opacity = ''; }); if (!va) { retablir(); scrollTo(0, y); } };
+      (function pas(t) { if (fait) return; const k = ms ? Math.min(1, (t - t0) / ms) : 1, q = 1 - (1 - k) ** 3; pose(d + (a - d) * q); if (k < 1) requestAnimationFrame(pas); else clore(); })(t0);
     };
   }
   /* ligne : glisser vers la gauche découvre le bouton rouge ; jusqu'au bout, l'action part toute seule */
@@ -99,7 +108,7 @@ const Gestes = x => {
     const l = g.ligne, moi = g, d0 = l === ouverte ? -LARGE_SUP : 0; g.sorte = 'ligne'; if (ouverte && ouverte !== l) refermer();
     g.suit = () => { const w = l.clientWidth; let v = Math.min(0, d0 + moi.dx); const loin = -v > w * .55; moi.v = v; l.classList.toggle('loin', loin); poserLigne(l, v); };
     g.fin = ok => {
-      const w = l.clientWidth, vx = vitesse().x; if (ok && l.classList.contains('loin')) { poserLigne(l, -w, true); ouverte = null; return void replier(l, () => l.querySelector('.sup').click()); }
+      const w = l.clientWidth, vx = vitesse().x; if (ok && l.classList.contains('loin')) { poserLigne(l, -w, true); ouverte = null; return void replier(l, () => { const s = l.querySelector('.sup'); s.isConnected ? s.click() : A[s.dataset.a]?.(s); }); } // deux lignes glissées coup sur coup : la liste a pu être refaite entre-temps
       const reste = ok && (vx < -.35 || (moi.v < -LARGE_SUP * .55 && vx < .35)); poserLigne(l, reste ? -LARGE_SUP : 0, true); ouverte = reste ? l : null;
     };
   }
@@ -133,9 +142,6 @@ const Gestes = x => {
   /* ---------- les choix à plusieurs segments : la pastille glisse du précédent au nouveau ---------- */
   let seg = null;
   function apres() { ouverte = null; const s = $('#vue .seg.gl'); if (!s) { seg = null; return; } const n = +s.dataset.s, i = s.querySelector('i'); i.style.transform = `translateX(${n * 100}%)`; if (seg != null && seg !== n && !calme.matches) i.animate([{ transform: `translateX(${seg * 100}%)` }, { transform: `translateX(${n * 100}%)` }], { duration: 420, easing: 'cubic-bezier(.32,.72,0,1)' }); seg = n; }
-  /* ---------- le décor vit avec le défilement : il s'étire quand on tire, il s'éloigne et s'assombrit quand on descend ---------- */
-  let pend = 0;
-  addEventListener('scroll', () => { if (!pend) pend = requestAnimationFrame(() => { pend = 0; const c = $('#vue .cine'); if (!c) return; const y = scrollY, h = c.offsetHeight || 1; c.style.transform = y < 0 ? `translateY(${y}px) scale(${1 - y / h})` : calme.matches ? '' : `translateY(${y * .42}px)`; c.style.opacity = y > 0 ? Math.max(.25, 1 - y / h) : 1; }); }, { passive: true });
 
   return { depart, sortie, onglet, apres, get tient() { return b.tient; } };
 };

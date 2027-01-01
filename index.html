@@ -34,7 +34,7 @@
 <script src="traits.js"></script>
 <script src="lumiere.js"></script>
 <script src="app.js"></script>
-<script>{ const s = navigator.serviceWorker, deja = s?.controller; s?.register('sw.js').then(r => r.update()).catch(() => {}); s?.addEventListener('controllerchange', () => { if (deja && !document.querySelector('main.exo')) location.reload(); }); } // nouvelle version : on recharge, sauf en plein exercice
+<script>{ const s = navigator.serviceWorker, deja = s?.controller; s?.register('sw.js').then(r => r.update()).catch(() => {}); s?.addEventListener('controllerchange', () => { if (deja && !document.querySelector('main.exo,#feuille:not([hidden])') && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) location.reload(); }); } // nouvelle version : on recharge, sauf en plein exercice ou en pleine saisie
  navigator.storage?.persist?.().catch(() => {});</script>
 </body>
 </html>
